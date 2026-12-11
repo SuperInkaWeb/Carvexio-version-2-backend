@@ -37,30 +37,38 @@ public class Auth0ManagementService {
             .connectTimeout(Duration.ofSeconds(10))
             .build();
 
-    public void updateUserRoleInAuth0(String email, String newRole) {
+    /**
+     * Sincroniza el rol del usuario en Auth0 (app_metadata.roles), que es la fuente
+     * de verdad para el claim del token.
+     *
+     * @return true si la escritura en Auth0 fue exitosa; false si faltan credenciales,
+     *         el usuario no existe en Auth0, o la API respondio con error.
+     */
+    public boolean updateUserRoleInAuth0(String email, String newRole) {
         if (clientId == null || clientSecret == null || clientId.isBlank() || clientSecret.isBlank()) {
-            log.warn("âš ï¸ Las credenciales de Auth0 Management API no estÃ¡n configuradas (auth0.management.client-id / secret).");
-            log.warn("âš ï¸ El rol se cambiÃ³ en la BD local pero NO se sincronizarÃ¡ con Auth0.");
-            return;
+            log.warn("Las credenciales de Auth0 Management API no estan configuradas (auth0.management.client-id / secret).");
+            log.warn("El rol no se sincronizara con Auth0.");
+            return false;
         }
 
         try {
             // 1. Obtener Token
             String token = getManagementApiToken();
-            if (token == null) return;
+            if (token == null) return false;
 
             // 2. Buscar usuario por email en Auth0
             String auth0UserId = getAuth0UserIdByEmail(email, token);
             if (auth0UserId == null) {
                 log.warn("Usuario con email {} no encontrado en Auth0", email);
-                return;
+                return false;
             }
 
             // 3. Actualizar app_metadata.roles
-            updateUserAppMetadata(auth0UserId, token, newRole);
+            return updateUserAppMetadata(auth0UserId, token, newRole);
 
         } catch (Exception e) {
             log.error("Error sincronizando rol en Auth0 para {}: {}", email, e.getMessage());
+            return false;
         }
     }
 
@@ -115,7 +123,7 @@ public class Auth0ManagementService {
         return null;
     }
 
-    private void updateUserAppMetadata(String auth0UserId, String token, String newRole) throws Exception {
+    private boolean updateUserAppMetadata(String auth0UserId, String token, String newRole) throws Exception {
         String url = issuerUri + "api/v2/users/" + auth0UserId;
 
         // Payload: {"app_metadata": {"roles": ["NUEVO_ROL"]}}
@@ -136,15 +144,11 @@ public class Auth0ManagementService {
         HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
 
         if (response.statusCode() >= 200 && response.statusCode() < 300) {
-            log.info("âœ… Rol actualizado exitosamente en Auth0 para {}", auth0UserId);
+            log.info("Rol actualizado exitosamente en Auth0 para {}", auth0UserId);
+            return true;
         } else {
             log.error("Fallo actualizando rol en Auth0. HTTP {}", response.statusCode());
+            return false;
         }
     }
 }
-
-
-
-
-
-
