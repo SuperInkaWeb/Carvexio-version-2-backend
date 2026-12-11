@@ -124,7 +124,11 @@ public class Auth0ManagementService {
     }
 
     private boolean updateUserAppMetadata(String auth0UserId, String token, String newRole) throws Exception {
-        String url = issuerUri + "api/v2/users/" + auth0UserId;
+        // El user_id de Auth0 tiene formato "provider|id" (p.ej. google-oauth2|100...).
+        // El caracter "|" es ilegal en la ruta de una URI, por eso se codifica antes de
+        // insertarlo en el path del endpoint de Management API.
+        String encodedUserId = URLEncoder.encode(auth0UserId, StandardCharsets.UTF_8);
+        String url = issuerUri + "api/v2/users/" + encodedUserId;
 
         // Payload: {"app_metadata": {"roles": ["NUEVO_ROL"]}}
         Map<String, Object> rolesMap = new HashMap<>();
