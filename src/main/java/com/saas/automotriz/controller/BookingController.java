@@ -5,6 +5,7 @@ import com.saas.automotriz.dto.VehicleDTO;
 import com.saas.automotriz.repository.*;
 import com.saas.automotriz.request.BookingRequest;
 import com.saas.automotriz.model.*;
+import com.saas.automotriz.security.BusinessAccessGuard;
 import com.saas.automotriz.service.PlanLimitService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -37,6 +38,7 @@ public class BookingController {
     private final com.saas.automotriz.repository.BranchRepository branchRepository;
     private final PlanLimitService planLimitService;
     private final VehicleRepository vehicleRepository;
+    private final BusinessAccessGuard accessGuard;
 
     // cliente crea reserva
     @PostMapping
@@ -118,8 +120,7 @@ public class BookingController {
     @GetMapping("/business")
     public ResponseEntity<List<BookingDTO>> getBusinessBookings(@AuthenticationPrincipal User user,
                                                                 @RequestParam(required = false) Long localId) {
-        Business business = businessRepository.findByOwnerId(user.getId())
-                .orElseThrow(() -> new RuntimeException("Negocio no encontrado"));
+        Business business = accessGuard.requireAppointments(user);
         List<Booking> list;
         if (localId != null) {
             list = bookingRepository.findByBusinessAndBranchId(business, localId);
@@ -135,8 +136,7 @@ public class BookingController {
     public ResponseEntity<List<BookingDTO>> getBookingsByDate(@AuthenticationPrincipal User user,
                                                               @RequestParam LocalDate date,
                                                               @RequestParam(required = false) Long localId) {
-        Business business = businessRepository.findByOwnerId(user.getId())
-                .orElseThrow(() -> new RuntimeException("Negocio no encontrado"));
+        Business business = accessGuard.requireAppointments(user);
         List<Booking> list;
         if (localId != null) {
             list = bookingRepository.findByBusinessAndBranchIdAndDate(business, localId, date);
@@ -221,9 +221,7 @@ public class BookingController {
         Booking booking = bookingRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Reserva no encontrada"));
 
-        if (!booking.getBusiness().getOwner().getId().equals(user.getId())) {
-            return ResponseEntity.status(403).build();
-        }
+        accessGuard.requireSameBusiness(accessGuard.requireAppointments(user), booking.getBusiness().getId());
 
         booking.setStatus(BookingStatus.CONFIRMED);
         return ResponseEntity.ok(toDTO(bookingRepository.save(booking)));
@@ -236,9 +234,7 @@ public class BookingController {
         Booking booking = bookingRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Reserva no encontrada"));
 
-        if (!booking.getBusiness().getOwner().getId().equals(user.getId())) {
-            return ResponseEntity.status(403).build();
-        }
+        accessGuard.requireSameBusiness(accessGuard.requireAppointments(user), booking.getBusiness().getId());
 
         booking.setStatus(BookingStatus.CANCELLED);
         return ResponseEntity.ok(toDTO(bookingRepository.save(booking)));
@@ -251,9 +247,7 @@ public class BookingController {
         Booking booking = bookingRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Reserva no encontrada"));
 
-        if (!booking.getBusiness().getOwner().getId().equals(user.getId())) {
-            return ResponseEntity.status(403).build();
-        }
+        accessGuard.requireSameBusiness(accessGuard.requireAppointments(user), booking.getBusiness().getId());
 
         booking.setStatus(BookingStatus.COMPLETED);
         return ResponseEntity.ok(toDTO(bookingRepository.save(booking)));

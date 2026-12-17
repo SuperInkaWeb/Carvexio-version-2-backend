@@ -12,9 +12,11 @@ import com.saas.automotriz.model.User;
 import com.saas.automotriz.repository.BusinessRepository;
 import com.saas.automotriz.repository.BranchAvailabilityRepository;
 import com.saas.automotriz.repository.BranchRepository;
+import com.saas.automotriz.security.BusinessAccessGuard;
 import com.saas.automotriz.service.CloudinaryService;
 import com.saas.automotriz.service.BusinessService;
 import com.saas.automotriz.service.EmailService;
+import com.saas.automotriz.service.MembershipService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -34,10 +36,13 @@ public class BusinessController {
     private final BusinessService businessService;
     private final CloudinaryService cloudinaryService;
     private final EmailService emailService;
+    private final BusinessAccessGuard accessGuard;
+    private final MembershipService membershipService;
 
     @GetMapping("/me")
     public ResponseEntity<BusinessDTO> getMyBusiness(@AuthenticationPrincipal User user) {
-        return businessRepository.findByOwnerId(user.getId())
+        return membershipService.resolveActiveMembership(user)
+                .flatMap(membership -> businessRepository.findById(membership.getBusiness().getId()))
                 .map(business -> ResponseEntity.ok(toDTO(business)))
                 .orElse(ResponseEntity.notFound().build());
     }
@@ -49,7 +54,9 @@ public class BusinessController {
         business.setOwner(user);
         applyRequest(business, request);
         Business saved = businessRepository.save(business);
-        
+        // El dueño queda registrado como ADMIN_EMPRESA de su nueva empresa (E2).
+        membershipService.ensureOwnerMembership(saved.getId());
+
         try {
             emailService.sendBusinessPendingApprovalEmail(user.getEmail(), saved.getName(), user.getName());
             emailService.sendNewBusinessRegistrationNoticeToAdmin(saved.getName(), user.getEmail(), user.getName());
@@ -63,12 +70,9 @@ public class BusinessController {
     @PutMapping("/me")
     public ResponseEntity<BusinessDTO> updateBusiness(@AuthenticationPrincipal User user,
                                                       @RequestBody UpdateBusinessRequest request) {
-        return businessRepository.findByOwnerId(user.getId())
-                .map(business -> {
-                    applyRequest(business, request);
-                    return ResponseEntity.ok(toDTO(businessRepository.save(business)));
-                })
-                .orElse(ResponseEntity.notFound().build());
+        Business business = accessGuard.requireBusinessAdmin(user);
+        applyRequest(business, request);
+        return ResponseEntity.ok(toDTO(businessRepository.save(business)));
     }
 
     @GetMapping("/search")
@@ -98,25 +102,19 @@ public class BusinessController {
     @PutMapping("/me/photo")
     public ResponseEntity<BusinessDTO> uploadPhoto(@AuthenticationPrincipal User user,
                                                    @RequestParam MultipartFile file) {
-        return businessRepository.findByOwnerId(user.getId())
-                .map(business -> {
-                    String url = cloudinaryService.uploadImage(file);
-                    business.setPhotoUrl(url);
-                    return ResponseEntity.ok(toDTO(businessRepository.save(business)));
-                })
-                .orElse(ResponseEntity.notFound().build());
+        Business business = accessGuard.requireBusinessAdmin(user);
+        String url = cloudinaryService.uploadImage(file);
+        business.setPhotoUrl(url);
+        return ResponseEntity.ok(toDTO(businessRepository.save(business)));
     }
 
     @PutMapping("/me/logo")
     public ResponseEntity<BusinessDTO> uploadLogo(@AuthenticationPrincipal User user,
                                                   @RequestParam MultipartFile file) {
-        return businessRepository.findByOwnerId(user.getId())
-                .map(business -> {
-                    String url = cloudinaryService.uploadImage(file);
-                    business.setLogoUrl(url);
-                    return ResponseEntity.ok(toDTO(businessRepository.save(business)));
-                })
-                .orElse(ResponseEntity.notFound().build());
+        Business business = accessGuard.requireBusinessAdmin(user);
+        String url = cloudinaryService.uploadImage(file);
+        business.setLogoUrl(url);
+        return ResponseEntity.ok(toDTO(businessRepository.save(business)));
     }
 
     // 👁️ VER DETALLE DE UN SOLO NEGOCIO (PARA EL MARKETPLACE)

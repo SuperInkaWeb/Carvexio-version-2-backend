@@ -4,8 +4,8 @@ import com.saas.automotriz.dto.ProductDTO;
 import com.saas.automotriz.model.Business;
 import com.saas.automotriz.model.Product;
 import com.saas.automotriz.model.User;
-import com.saas.automotriz.repository.BusinessRepository;
 import com.saas.automotriz.repository.ProductRepository;
+import com.saas.automotriz.security.BusinessAccessGuard;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -19,14 +19,13 @@ import java.util.List;
 public class InventoryController {
 
     private final ProductRepository productRepository;
-    private final BusinessRepository businessRepository;
+    private final BusinessAccessGuard accessGuard;
 
     // ver todo el inventario
     @GetMapping
     public ResponseEntity<List<ProductDTO>> getInventory(@AuthenticationPrincipal User user,
                                                          @RequestParam(required = false) Long localId) {
-        Business business = businessRepository.findByOwnerId(user.getId())
-                .orElseThrow(() -> new RuntimeException("Negocio no encontrado"));
+        Business business = accessGuard.requireInventory(user);
         List<Product> list;
         if (localId != null) {
             list = productRepository.findByBusinessAndBranchIdAndActiveTrue(business, localId);
@@ -42,8 +41,7 @@ public class InventoryController {
     public ResponseEntity<List<ProductDTO>> getLowStock(@AuthenticationPrincipal User user,
                                                         @RequestParam(defaultValue = "5") Integer minStock,
                                                         @RequestParam(required = false) Long localId) {
-        Business business = businessRepository.findByOwnerId(user.getId())
-                .orElseThrow(() -> new RuntimeException("Negocio no encontrado"));
+        Business business = accessGuard.requireInventory(user);
         List<Product> list;
         if (localId != null) {
             list = productRepository.findLowStockByBusinessAndBranchId(business, localId, minStock);
@@ -59,12 +57,10 @@ public class InventoryController {
     public ResponseEntity<ProductDTO> updateStock(@AuthenticationPrincipal User user,
                                                   @PathVariable Long productId,
                                                   @RequestParam Integer quantity) {
+        Business business = accessGuard.requireInventory(user);
         Product product = productRepository.findById(productId)
                 .orElseThrow(() -> new RuntimeException("Producto no encontrado"));
-
-        if (!product.getBusiness().getOwner().getId().equals(user.getId())) {
-            return ResponseEntity.status(403).build();
-        }
+        accessGuard.requireSameBusiness(business, product.getBusiness().getId());
 
         product.setStock(quantity);
         return ResponseEntity.ok(toDTO(productRepository.save(product)));

@@ -75,6 +75,7 @@ class TeamApiIntegrationTest {
     private User owner;
     private User invitee;
     private User outsider;
+    private Business business;
 
     @BeforeEach
     void setUp() {
@@ -87,10 +88,10 @@ class TeamApiIntegrationTest {
         invitee = newUser("invitee@test.com", "Invitado", Role.CLIENTE);
         outsider = newUser("outsider@test.com", "Externo", Role.CLIENTE);
 
-        Business business = new Business();
+        business = new Business();
         business.setName("Taller Uno");
         business.setOwner(owner);
-        businessRepository.save(business);
+        business = businessRepository.save(business);
     }
 
     @Test
@@ -188,7 +189,61 @@ class TeamApiIntegrationTest {
                 .andExpect(status().isForbidden());
     }
 
+    // ---- Rebanada C: aislamiento por rol interno (opción B) ----
+
+    @Test
+    void miembroAlmacenero_accedeAlInventario_peroNoAVentas() throws Exception {
+        addActiveMember(invitee, BusinessRole.ALMACENERO);
+
+        mockMvc.perform(get("/api/inventory").with(as(invitee, "EMPRESA")))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/orders/business").with(as(invitee, "EMPRESA")))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void miembroVendedor_accedeAVentas_peroNoAlInventario() throws Exception {
+        addActiveMember(invitee, BusinessRole.VENDEDOR);
+
+        mockMvc.perform(get("/api/orders/business").with(as(invitee, "EMPRESA")))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/inventory").with(as(invitee, "EMPRESA")))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void duenoComoAdminEmpresa_accedeAInventarioYVentas() throws Exception {
+        mockMvc.perform(get("/api/inventory").with(as(owner, "EMPRESA")))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/orders/business").with(as(owner, "EMPRESA")))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void miembroDeshabilitado_noResuelveEmpresa() throws Exception {
+        BusinessMember member = new BusinessMember();
+        member.setBusiness(business);
+        member.setUser(invitee);
+        member.setRole(BusinessRole.ADMIN_EMPRESA);
+        member.setStatus(BusinessMemberStatus.DISABLED);
+        memberRepository.save(member);
+
+        mockMvc.perform(get("/api/inventory").with(as(invitee, "EMPRESA")))
+                .andExpect(status().isForbidden());
+    }
+
     // ---- helpers ----
+
+    private void addActiveMember(User user, BusinessRole role) {
+        BusinessMember member = new BusinessMember();
+        member.setBusiness(business);
+        member.setUser(user);
+        member.setRole(role);
+        member.setStatus(BusinessMemberStatus.ACTIVE);
+        memberRepository.save(member);
+    }
 
     private User newUser(String email, String name, Role role) {
         User user = new User();
