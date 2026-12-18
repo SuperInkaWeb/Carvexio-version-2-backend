@@ -53,6 +53,11 @@ public class SecurityConfig {
                 .requestMatchers("/api/plans/admin/**").hasAuthority("ADMIN")
                 .requestMatchers("/empresa/**").hasAuthority("EMPRESA")
 
+                // E2 - Gestión del equipo de la empresa (listar, invitar, cambiar rol, quitar).
+                // La aceptación de invitaciones vive en /api/invitations/** y solo requiere
+                // estar autenticado (el invitado puede no tener aún rol EMPRESA).
+                .requestMatchers("/api/team/**").hasAuthority("EMPRESA")
+
                 // CAR-B03: gestión de negocio restringida al rol EMPRESA.
                 // (Los GET públicos de catálogo ya están permitidos arriba y se evalúan primero.)
                 .requestMatchers("/api/inventory/**").hasAuthority("EMPRESA")

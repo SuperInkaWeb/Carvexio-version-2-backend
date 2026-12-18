@@ -5,6 +5,7 @@ import com.saas.automotriz.dto.OrderItemDTO;
 import com.saas.automotriz.model.*;
 import com.saas.automotriz.repository.*;
 import com.saas.automotriz.request.CheckoutRequest;
+import com.saas.automotriz.security.BusinessAccessGuard;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -25,9 +26,9 @@ public class OrderController {
     private final OrderItemRepository orderItemRepository;
     private final CartRepository cartRepository;
     private final CartItemRepository cartItemRepository;
-    private final BusinessRepository businessRepository;
     private final ProductRepository productRepository;
     private final UserRepository userRepository;
+    private final BusinessAccessGuard accessGuard;
 
     // 1. Checkout: Convertir el carrito actual en uno o varios pedidos (agrupados por negocio)
     @PostMapping("/checkout")
@@ -159,9 +160,8 @@ public class OrderController {
     @GetMapping("/business")
     public ResponseEntity<List<OrderDTO>> getBusinessOrders(@AuthenticationPrincipal User user,
                                                              @RequestParam(required = false) Long localId) {
-        Business business = businessRepository.findByOwnerId(user.getId())
-                .orElseThrow(() -> new RuntimeException("No eres dueÃ±o de un negocio registrado"));
-        
+        Business business = accessGuard.requireSales(user);
+
         List<Order> orders = localId != null
                 ? orderRepository.findByBusinessAndBranchIdOrderByCreatedAtDesc(business, localId)
                 : orderRepository.findByBusinessOrderByCreatedAtDesc(business);
@@ -177,10 +177,8 @@ public class OrderController {
         Order order = orderRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Pedido no encontrado"));
 
-        // Validar que el usuario sea el dueÃ±o del negocio que recibiÃ³ el pedido
-        if (!order.getBusiness().getOwner().getId().equals(user.getId())) {
-            return ResponseEntity.status(403).build();
-        }
+        // Validar que el pedido pertenezca a la empresa del que llama (y su rol lo permita)
+        accessGuard.requireSameBusiness(accessGuard.requireSales(user), order.getBusiness().getId());
 
         DeliveryMethod method = order.getDeliveryMethod() == null ? DeliveryMethod.PICKUP : order.getDeliveryMethod();
         if (method == DeliveryMethod.PICKUP && status == OrderStatus.SHIPPED) {

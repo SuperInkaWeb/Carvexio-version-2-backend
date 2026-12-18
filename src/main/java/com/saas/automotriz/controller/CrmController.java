@@ -3,9 +3,9 @@ package com.saas.automotriz.controller;
 import com.saas.automotriz.dto.*;
 import com.saas.automotriz.model.*;
 import com.saas.automotriz.repository.BookingRepository;
-import com.saas.automotriz.repository.BusinessRepository;
 import com.saas.automotriz.repository.OrderRepository;
 import com.saas.automotriz.repository.VehicleRepository;
+import com.saas.automotriz.security.BusinessAccessGuard;
 import com.saas.automotriz.service.PlanLimitService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -25,17 +25,16 @@ import java.util.*;
 public class CrmController {
 
     private final BookingRepository bookingRepository;
-    private final BusinessRepository businessRepository;
     private final OrderRepository orderRepository;
     private final PlanLimitService planLimitService;
     private final VehicleRepository vehicleRepository;
+    private final BusinessAccessGuard accessGuard;
 
     // lista de todos los clientes del negocio (reservas + pedidos)
     @GetMapping("/clients")
     public ResponseEntity<List<ClientSummaryDTO>> getClients(@AuthenticationPrincipal User user,
                                                              @RequestParam(required = false) Long localId) {
-        Business business = businessRepository.findByOwnerId(user.getId())
-                .orElseThrow(() -> new RuntimeException("Negocio no encontrado"));
+        Business business = accessGuard.requireCrm(user);
 
         Set<User> clientsSet = new HashSet<>();
         List<User> bookingClients = localId != null
@@ -108,8 +107,7 @@ public class CrmController {
     @GetMapping("/clients/{clientId}")
     public ResponseEntity<ClientHistoryDTO> getClientHistory(@AuthenticationPrincipal User user,
                                                              @PathVariable Long clientId) {
-        Business business = businessRepository.findByOwnerId(user.getId())
-                .orElseThrow(() -> new RuntimeException("Negocio no encontrado"));
+        Business business = accessGuard.requireCrm(user);
         planLimitService.checkCrmDetailAccess(business);
 
         Set<User> clientsSet = new HashSet<>();

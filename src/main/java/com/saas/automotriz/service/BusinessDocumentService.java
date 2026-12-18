@@ -6,7 +6,7 @@ import com.saas.automotriz.model.BusinessDocument;
 import com.saas.automotriz.model.DocumentStatus;
 import com.saas.automotriz.model.User;
 import com.saas.automotriz.repository.BusinessDocumentRepository;
-import com.saas.automotriz.repository.BusinessRepository;
+import com.saas.automotriz.security.BusinessAccessGuard;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,14 +33,13 @@ public class BusinessDocumentService {
     private static final long MAX_FILE_SIZE = 5L * 1024 * 1024;
 
     private final BusinessDocumentRepository documentRepository;
-    private final BusinessRepository businessRepository;
+    private final BusinessAccessGuard accessGuard;
     private final CloudinaryService cloudinaryService;
 
     @Transactional
     public BusinessDocumentResponse uploadDocument(User owner, MultipartFile file,
                                                    String documentType, String documentNumber) {
-        Business business = businessRepository.findByOwnerId(owner.getId())
-                .orElseThrow(() -> new RuntimeException("No tienes un negocio registrado"));
+        Business business = accessGuard.requireBusinessAdmin(owner);
 
         if (file == null || file.isEmpty()) {
             throw new IllegalArgumentException("El archivo es obligatorio");
@@ -91,8 +90,7 @@ public class BusinessDocumentService {
 
     @Transactional(readOnly = true)
     public List<BusinessDocumentResponse> getMyDocuments(User owner) {
-        Business business = businessRepository.findByOwnerId(owner.getId())
-                .orElseThrow(() -> new RuntimeException("No tienes un negocio registrado"));
+        Business business = accessGuard.requireBusinessAdmin(owner);
 
 
         return getBusinessDocuments(business.getId());
