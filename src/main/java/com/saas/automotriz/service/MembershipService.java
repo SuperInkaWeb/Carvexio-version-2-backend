@@ -6,6 +6,8 @@ import com.saas.automotriz.repository.BusinessMemberRepository;
 import com.saas.automotriz.repository.BusinessRepository;
 import com.saas.automotriz.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,6 +34,7 @@ import java.util.Optional;
  * el equipo, para que aparezca y sea gestionable.
  */
 @Service
+@Slf4j
 @RequiredArgsConstructor
 public class MembershipService {
 
@@ -43,6 +46,10 @@ public class MembershipService {
     private final BusinessRepository businessRepository;
     private final UserRepository userRepository;
     private final Auth0ManagementService auth0ManagementService;
+    private final EmailService emailService;
+
+    @Value("${app.frontend-url}")
+    private String frontendUrl;
 
     // ---------------------------------------------------------------------
     // Resolución de membresía (usado por el guard de autorización)
@@ -124,7 +131,30 @@ public class MembershipService {
         invitation.setToken(generateToken());
         invitation.setStatus(BusinessInvitationStatus.PENDING);
         invitation.setExpiresAt(LocalDateTime.now().plusDays(INVITATION_TTL_DAYS));
-        return invitationRepository.save(invitation);
+        BusinessInvitation saved = invitationRepository.save(invitation);
+
+        // El invitado recibe el token por correo, con el link de aceptación al frontend.
+        // Un fallo de correo no invalida la invitación (queda PENDING y se puede reenviar).
+        sendInvitationEmail(saved, business.getName());
+        return saved;
+    }
+
+    /** Correo con el link de aceptación para el invitado. El token viaja solo en este correo. */
+    private void sendInvitationEmail(BusinessInvitation invitation, String businessName) {
+        String base = frontendUrl == null ? "" : frontendUrl.replaceAll("/+$", "");
+        String acceptUrl = base + "/invitaciones/aceptar?token=" + invitation.getToken();
+        String subject = "Te invitaron a unirte a " + businessName + " en Carvexio";
+        String html = "<p>Hola,</p>"
+                + "<p>Has sido invitado a unirte a <strong>" + businessName + "</strong> en Carvexio "
+                + "con el rol <strong>" + invitation.getRole().name() + "</strong>.</p>"
+                + "<p>Para aceptar la invitación, haz clic en el siguiente enlace:</p>"
+                + "<p><a href=\"" + acceptUrl + "\">Aceptar invitación</a></p>"
+                + "<p>Este enlace vence el " + invitation.getExpiresAt().toLocalDate() + ".</p>";
+        try {
+            emailService.sendHtmlEmail(invitation.getEmail(), subject, html);
+        } catch (Exception e) {
+            log.warn("No se pudo enviar el correo de invitación a {}: {}", invitation.getEmail(), e.getMessage());
+        }
     }
 
     /** Revoca una invitación de la empresa (verifica que le pertenezca: anti cross-tenant). */

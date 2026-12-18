@@ -30,6 +30,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -64,6 +66,9 @@ class TeamApiIntegrationTest {
 
     @MockitoBean
     Auth0ManagementService auth0ManagementService;
+
+    @MockitoBean
+    com.saas.automotriz.service.EmailService emailService;
 
     @Autowired MockMvc mockMvc;
     @Autowired ObjectMapper objectMapper;
@@ -119,6 +124,9 @@ class TeamApiIntegrationTest {
                 .andExpect(jsonPath("$.status").value("PENDING"));
 
         String token = invitationRepository.findAll().get(0).getToken();
+
+        // el token se entrega al invitado por correo (link de aceptación con el token)
+        verify(emailService).sendHtmlEmail(eq("invitee@test.com"), anyString(), contains(token));
 
         // aceptar (como el invitado, aún sin rol EMPRESA)
         mockMvc.perform(post("/api/invitations/accept").with(as(invitee, "CLIENTE"))
