@@ -15,6 +15,8 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
     List<Product> findByBusinessAndBranchIdAndActiveTrue(Business business, Long branchId);
     List<Product> findByCategoryIgnoreCaseAndActiveTrue(String category);
     List<Product> findByNameContainingIgnoreCaseAndActiveTrue(String name);
+    // E3-01: el SKU debe ser unico por negocio (sin distinguir mayusculas) entre productos activos.
+    boolean existsByBusinessAndSkuIgnoreCaseAndActiveTrueAndIdNot(Business business, String sku, Long id);
 
     List<Product> findByBrandIgnoreCaseAndActiveTrue(String brand);
     List<Product> findByPriceBetweenAndActiveTrue(Double minPrice, Double maxPrice);
