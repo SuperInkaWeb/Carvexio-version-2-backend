@@ -5,13 +5,16 @@ import com.saas.automotriz.dto.BranchDTO;
 import com.saas.automotriz.model.Branch;
 import com.saas.automotriz.model.BranchAvailability;
 import com.saas.automotriz.model.Business;
+import com.saas.automotriz.model.User;
 import com.saas.automotriz.repository.BranchRepository;
 import com.saas.automotriz.repository.BranchAvailabilityRepository;
 import com.saas.automotriz.request.BranchRequest;
+import com.saas.automotriz.security.BusinessAccessGuard;
 import com.saas.automotriz.service.BusinessService;
 import com.saas.automotriz.service.PlanLimitService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.DayOfWeek;
@@ -26,6 +29,7 @@ public class BranchController {
     private final BranchAvailabilityRepository branchAvailabilityRepository;
     private final BusinessService businessService;
     private final PlanLimitService planLimitService;
+    private final BusinessAccessGuard accessGuard;
 
     // GET /api/branches/me - Listar todos los locales activos del negocio autenticado
     @GetMapping("/me")
@@ -38,8 +42,8 @@ public class BranchController {
 
     // POST /api/branches/me - Crear un nuevo local para el negocio autenticado
     @PostMapping("/me")
-    public ResponseEntity<BranchDTO> createBranch(@RequestBody BranchRequest request) {
-        Business business = businessService.getCurrentBusiness();
+    public ResponseEntity<BranchDTO> createBranch(@AuthenticationPrincipal User user, @RequestBody BranchRequest request) {
+        Business business = accessGuard.requireBusinessAdmin(user);
         planLimitService.checkBranchLimit(business, branchRepository.countByBusinessIdAndActiveTrue(business.getId()));
 
         Branch branch = new Branch();
@@ -51,8 +55,8 @@ public class BranchController {
 
     // PUT /api/branches/me/{id} - Editar un local (verificando que pertenezca al negocio)
     @PutMapping("/me/{id}")
-    public ResponseEntity<BranchDTO> updateBranch(@PathVariable Long id, @RequestBody BranchRequest request) {
-        Business business = businessService.getCurrentBusiness();
+    public ResponseEntity<BranchDTO> updateBranch(@AuthenticationPrincipal User user, @PathVariable Long id, @RequestBody BranchRequest request) {
+        Business business = accessGuard.requireBusinessAdmin(user);
 
         return branchRepository.findById(id)
                 .filter(b -> b.getBusiness().getId().equals(business.getId()))
@@ -65,8 +69,8 @@ public class BranchController {
 
     // DELETE /api/branches/me/{id} - Eliminar lógicamente un local (soft-delete)
     @DeleteMapping("/me/{id}")
-    public ResponseEntity<Void> deleteBranch(@PathVariable Long id) {
-        Business business = businessService.getCurrentBusiness();
+    public ResponseEntity<Void> deleteBranch(@AuthenticationPrincipal User user, @PathVariable Long id) {
+        Business business = accessGuard.requireBusinessAdmin(user);
 
         return branchRepository.findById(id)
                 .filter(b -> b.getBusiness().getId().equals(business.getId()))
@@ -96,11 +100,11 @@ public class BranchController {
 
     @PostMapping("/me/{id}/availability")
     @org.springframework.transaction.annotation.Transactional
-    public ResponseEntity<?> saveBranchAvailability(
+    public ResponseEntity<?> saveBranchAvailability(@AuthenticationPrincipal User user,
             @PathVariable Long id,
             @RequestBody List<BranchAvailabilityDTO> request
     ) {
-        Business business = businessService.getCurrentBusiness();
+        Business business = accessGuard.requireBusinessAdmin(user);
 
         return branchRepository.findById(id)
                 .filter(b -> b.getBusiness().getId().equals(business.getId()))

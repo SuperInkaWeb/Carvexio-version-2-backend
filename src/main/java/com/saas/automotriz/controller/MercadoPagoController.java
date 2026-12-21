@@ -20,6 +20,7 @@ import com.saas.automotriz.repository.PlanRepository;
 import com.saas.automotriz.repository.UserRepository;
 import com.saas.automotriz.request.OrderRequest;
 import com.saas.automotriz.request.PlanPaymentRequest;
+import com.saas.automotriz.security.BusinessAccessGuard;
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -53,13 +54,16 @@ public class MercadoPagoController {
     private final PlanRepository planRepository;
     private final BusinessRepository businessRepository;
     private final UserRepository userRepository;
+    private final BusinessAccessGuard accessGuard;
 
     public MercadoPagoController(OrderRepository orderRepository, PlanRepository planRepository,
-                                  BusinessRepository businessRepository, UserRepository userRepository) {
+                                  BusinessRepository businessRepository, UserRepository userRepository,
+                                  BusinessAccessGuard accessGuard) {
         this.orderRepository = orderRepository;
         this.planRepository = planRepository;
         this.businessRepository = businessRepository;
         this.userRepository = userRepository;
+        this.accessGuard = accessGuard;
     }
 
     @Value("${mercadopago.access.token}")
@@ -151,8 +155,7 @@ public class MercadoPagoController {
     @PostMapping("/create-plan-preference")
     public String createPlanPreference(@AuthenticationPrincipal User user, @RequestBody PlanPaymentRequest request) {
         try {
-            Business business = businessRepository.findByOwnerId(user.getId())
-                    .orElseThrow(() -> new RuntimeException("No tienes un negocio registrado"));
+            Business business = accessGuard.requirePayments(user);
             Plan plan = planRepository.findById(request.getPlanId())
                     .orElseThrow(() -> new RuntimeException("Plan no encontrado"));
 
