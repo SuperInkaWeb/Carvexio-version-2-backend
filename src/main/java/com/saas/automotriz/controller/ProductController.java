@@ -21,6 +21,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 @RestController
@@ -42,17 +43,18 @@ public class ProductController {
         Business business = businessRepository.findByOwnerId(user.getId())
                 .orElseThrow(() -> new RuntimeException("Negocio no encontrado"));
         List<Product> list;
-        if (localId != null) {
+        if (code != null && !code.isBlank()) {
+            // E3-01: ?code= busca por SKU o codigo de barras directo en la BD (usa los indices)
+            list = productRepository.findByBusinessAndCode(business, code.trim());
+            if (localId != null) {
+                list = list.stream()
+                        .filter(p -> p.getBranch() != null && localId.equals(p.getBranch().getId()))
+                        .toList();
+            }
+        } else if (localId != null) {
             list = productRepository.findByBusinessAndBranchIdAndActiveTrue(business, localId);
         } else {
             list = productRepository.findByBusinessAndActiveTrue(business);
-        }
-        // E3-01: ?code= busca por SKU o por codigo de barras dentro del negocio
-        if (code != null && !code.isBlank()) {
-            String wanted = code.trim();
-            list = list.stream()
-                    .filter(p -> wanted.equalsIgnoreCase(p.getSku()) || wanted.equals(p.getBarcode()))
-                    .toList();
         }
         List<ProductDTO> products = list.stream().map(this::toDTO).toList();
         return ResponseEntity.ok(products);
@@ -83,7 +85,7 @@ public class ProductController {
         Set<String> skusInBatch = new HashSet<>();
         for (ProductRequest request : requests) {
             String sku = normalizeCode(request.getSku(), "SKU");
-            if (sku != null && !skusInBatch.add(sku.toLowerCase())) {
+            if (sku != null && !skusInBatch.add(sku.toLowerCase(Locale.ROOT))) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "SKU repetido en el lote: " + sku);
             }
         }
