@@ -50,9 +50,7 @@ public class ServiceController {
         planLimitService.checkServiceLimit(business, serviceRepository.countByBusinessAndActiveTrue(business), 1);
         AutoService service = new AutoService();
         service.setBusiness(business);
-        if (request.getLocalId() != null) {
-            branchRepository.findById(request.getLocalId()).ifPresent(service::setBranch);
-        }
+        assignOwnBranch(service, request.getLocalId());
         applyRequest(service, request);
         return ResponseEntity.ok(toDTO(serviceRepository.save(service)));
     }
@@ -65,9 +63,7 @@ public class ServiceController {
         List<AutoService> services = requests.stream().map(request -> {
             AutoService service = new AutoService();
             service.setBusiness(business);
-            if (request.getLocalId() != null) {
-                branchRepository.findById(request.getLocalId()).ifPresent(service::setBranch);
-            }
+            assignOwnBranch(service, request.getLocalId());
             applyRequest(service, request);
             return service;
         }).toList();
@@ -84,9 +80,7 @@ public class ServiceController {
 
         accessGuard.requireSameBusiness(accessGuard.requireServiceCatalog(user), service.getBusiness().getId());
 
-        if (request.getLocalId() != null) {
-            branchRepository.findById(request.getLocalId()).ifPresent(service::setBranch);
-        }
+        assignOwnBranch(service, request.getLocalId());
         applyRequest(service, request);
         return ResponseEntity.ok(toDTO(serviceRepository.save(service)));
     }
@@ -115,6 +109,14 @@ public class ServiceController {
                 .stream().map(this::toDTO).toList();
 
         return ResponseEntity.ok(services);
+    }
+
+    // Solo se asigna una sede que pertenezca a la misma empresa del servicio (aislamiento, E2-08).
+    private void assignOwnBranch(AutoService service, Long branchId) {
+        if (branchId == null) return;
+        branchRepository.findById(branchId)
+                .filter(b -> b.getBusiness().getId().equals(service.getBusiness().getId()))
+                .ifPresent(service::setBranch);
     }
 
     private void applyRequest(AutoService service, ServiceRequest r) {  // ← AutoService
