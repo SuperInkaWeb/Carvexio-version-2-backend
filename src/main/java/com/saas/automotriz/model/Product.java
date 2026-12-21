@@ -22,6 +22,10 @@ public class Product {
     private Double price;
     private Integer stock;
 
+    // E3-03: stock minimo (alerta de reposicion) y maximo (tope de compra); ambos opcionales
+    private Integer minStock;
+    private Integer maxStock;
+
     private String category;     // nuevo - filtros, aceites, frenos, baterías, neumáticos
     private String brand;        // nuevo - marca del repuesto
     private String photoUrl;     // nuevo - para Fase 6 S3

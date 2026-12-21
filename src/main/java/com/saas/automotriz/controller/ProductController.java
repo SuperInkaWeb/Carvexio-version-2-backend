@@ -205,6 +205,9 @@ public class ProductController {
     }
 
     private void applyRequest(Product product, ProductRequest r) {
+        // E3-03: se valida antes de modificar nada, contra los valores que quedarian guardados
+        validateStockLimits(r.getMinStock() != null ? r.getMinStock() : product.getMinStock(),
+                r.getMaxStock() != null ? r.getMaxStock() : product.getMaxStock());
         if (r.getName() != null) product.setName(r.getName());
         if (r.getDescription() != null) product.setDescription(r.getDescription());
         if (r.getPrice() != null) product.setPrice(r.getPrice());
@@ -221,6 +224,8 @@ public class ProductController {
             product.setSku(sku);
         }
         if (r.getBarcode() != null) product.setBarcode(normalizeCode(r.getBarcode(), "codigo de barras"));
+        if (r.getMinStock() != null) product.setMinStock(r.getMinStock());
+        if (r.getMaxStock() != null) product.setMaxStock(r.getMaxStock());
         if (r.getCompatibilities() != null) {
             product.getCompatibilities().clear();
             product.getCompatibilities().addAll(toCompatibilities(r.getCompatibilities()));
@@ -238,6 +243,16 @@ public class ProductController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El " + label + " no puede superar 64 caracteres");
         }
         return clean;
+    }
+
+    // E3-03: minimo y maximo no pueden ser negativos y el minimo no puede superar al maximo.
+    private void validateStockLimits(Integer min, Integer max) {
+        if ((min != null && min < 0) || (max != null && max < 0)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El stock minimo y maximo no pueden ser negativos");
+        }
+        if (min != null && max != null && min > max) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El stock minimo no puede ser mayor que el maximo");
+        }
     }
 
     // E3-02: valida y limpia la lista de compatibilidades recibida.
@@ -293,6 +308,16 @@ public class ProductController {
         )).toList();
     }
 
+    private static boolean isLowStock(Product p) {
+        return p.getMinStock() != null && (p.getStock() == null ? 0 : p.getStock()) <= p.getMinStock();
+    }
+
+    private static Integer reorderQuantity(Product p) {
+        if (p.getMaxStock() == null) return null;
+        int missing = p.getMaxStock() - (p.getStock() == null ? 0 : p.getStock());
+        return missing > 0 ? missing : 0;
+    }
+
     private ProductDTO toDTO(Product p) {
         ProductDTO dto = new ProductDTO();
         dto.setId(p.getId());
@@ -300,6 +325,10 @@ public class ProductController {
         dto.setDescription(p.getDescription());
         dto.setPrice(p.getPrice());
         dto.setStock(p.getStock());
+        dto.setMinStock(p.getMinStock());
+        dto.setMaxStock(p.getMaxStock());
+        dto.setLowStock(isLowStock(p));
+        dto.setReorderQuantity(reorderQuantity(p));
         dto.setCategory(p.getCategory());
         dto.setBrand(p.getBrand());
         dto.setSku(p.getSku());

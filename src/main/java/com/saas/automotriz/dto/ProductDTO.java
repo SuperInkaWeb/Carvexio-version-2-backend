@@ -9,6 +9,12 @@ public class ProductDTO {
     private String description;
     private Double price;
     private Integer stock;
+    private Integer minStock;
+    private Integer maxStock;
+    // E3-03: true si el stock esta en el minimo o por debajo (solo si hay minimo definido)
+    private Boolean lowStock;
+    // E3-03: unidades sugeridas para llegar al maximo (solo si hay maximo y el stock esta por debajo)
+    private Integer reorderQuantity;
     private String category;
     private String brand;
     private String photoUrl;
