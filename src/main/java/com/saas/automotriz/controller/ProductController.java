@@ -1,10 +1,12 @@
 package com.saas.automotriz.controller;
 
+import com.saas.automotriz.dto.CompatibilityDTO;
 import com.saas.automotriz.dto.ProductDTO;
 import com.saas.automotriz.request.ProductRequest;
 import com.saas.automotriz.model.Business;
 import com.saas.automotriz.model.Branch;
 import com.saas.automotriz.model.Product;
+import com.saas.automotriz.model.ProductCompatibility;
 import com.saas.automotriz.model.User;
 import com.saas.automotriz.repository.BranchRepository;
 import com.saas.automotriz.repository.BusinessRepository;
@@ -41,7 +43,10 @@ public class ProductController {
     @GetMapping("/my")
     public ResponseEntity<List<ProductDTO>> getMyProducts(@AuthenticationPrincipal User user,
                                                           @RequestParam(required = false) Long localId,
-                                                          @RequestParam(required = false) String code) {
+                                                          @RequestParam(required = false) String code,
+                                                          @RequestParam(required = false) String make,
+                                                          @RequestParam(required = false) String model,
+                                                          @RequestParam(required = false) Integer year) {
         Business business = accessGuard.requireInventory(user);
         List<Product> list;
         if (code != null && !code.isBlank()) {
@@ -57,6 +62,8 @@ public class ProductController {
         } else {
             list = productRepository.findByBusinessAndActiveTrue(business);
         }
+        // E3-02: filtra los repuestos que sirven para un vehiculo (marca, modelo, ano)
+        list = filterByVehicle(list, make, model, year);
         List<ProductDTO> products = list.stream().map(this::toDTO).toList();
         return ResponseEntity.ok(products);
     }
@@ -136,7 +143,10 @@ public class ProductController {
             @RequestParam(required = false) String category,
             @RequestParam(required = false) String brand,
             @RequestParam(required = false) Double minPrice,
-            @RequestParam(required = false) Double maxPrice) {
+            @RequestParam(required = false) Double maxPrice,
+            @RequestParam(required = false) String make,
+            @RequestParam(required = false) String model,
+            @RequestParam(required = false) Integer year) {
 
         List<Product> results;
 
@@ -153,6 +163,8 @@ public class ProductController {
                     .stream().filter(p -> p.getActive()).toList();
         }
 
+        // E3-02: ademas del filtro principal, se puede acotar por vehiculo
+        results = filterByVehicle(results, make, model, year);
         return ResponseEntity.ok(results.stream().map(this::toDTO).toList());
     }
 
@@ -209,6 +221,10 @@ public class ProductController {
             product.setSku(sku);
         }
         if (r.getBarcode() != null) product.setBarcode(normalizeCode(r.getBarcode(), "codigo de barras"));
+        if (r.getCompatibilities() != null) {
+            product.getCompatibilities().clear();
+            product.getCompatibilities().addAll(toCompatibilities(r.getCompatibilities()));
+        }
         if (r.getIgv() != null) product.setIgv(r.getIgv());
         if (r.getDeliveryAvailable() != null) product.setDeliveryAvailable(r.getDeliveryAvailable());
     }
@@ -222,6 +238,59 @@ public class ProductController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El " + label + " no puede superar 64 caracteres");
         }
         return clean;
+    }
+
+    // E3-02: valida y limpia la lista de compatibilidades recibida.
+    private List<ProductCompatibility> toCompatibilities(List<CompatibilityDTO> items) {
+        if (items.size() > 100) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Maximo 100 compatibilidades por producto");
+        }
+        Set<String> seen = new HashSet<>();
+        List<ProductCompatibility> result = new java.util.ArrayList<>();
+        for (CompatibilityDTO item : items) {
+            if (item == null) continue;
+            String make = item.getMake() == null ? "" : item.getMake().trim();
+            if (make.isEmpty()) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cada compatibilidad necesita la marca del vehiculo");
+            }
+            String model = item.getModel() == null ? "" : item.getModel().trim();
+            if (make.length() > 60 || model.length() > 60) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Marca y modelo no pueden superar 60 caracteres");
+            }
+            Integer from = item.getYearFrom();
+            Integer to = item.getYearTo();
+            if ((from != null && (from < 1900 || from > 2100)) || (to != null && (to < 1900 || to > 2100))) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El ano debe estar entre 1900 y 2100");
+            }
+            if (from != null && to != null && from > to) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El ano inicial no puede ser mayor que el final");
+            }
+            String key = make.toLowerCase() + "|" + model.toLowerCase() + "|" + from + "|" + to;
+            if (!seen.add(key)) continue; // repetida: se ignora
+            ProductCompatibility pc = new ProductCompatibility();
+            pc.setMake(make);
+            pc.setModel(model.isEmpty() ? null : model);
+            pc.setYearFrom(from);
+            pc.setYearTo(to);
+            result.add(pc);
+        }
+        return result;
+    }
+
+    // E3-02: un producto sirve para el vehiculo si alguna compatibilidad coincide en
+    // marca, modelo (vacio = todos) y ano (dentro del rango). Sin filtros devuelve todo.
+    private List<Product> filterByVehicle(List<Product> list, String make, String model, Integer year) {
+        boolean hasMake = make != null && !make.isBlank();
+        boolean hasModel = model != null && !model.isBlank();
+        if (!hasMake && !hasModel && year == null) return list;
+        String wantedMake = hasMake ? make.trim() : null;
+        String wantedModel = hasModel ? model.trim() : null;
+        return list.stream().filter(p -> p.getCompatibilities().stream().anyMatch(c ->
+                (wantedMake == null || wantedMake.equalsIgnoreCase(c.getMake()))
+                && (wantedModel == null || c.getModel() == null || wantedModel.equalsIgnoreCase(c.getModel()))
+                && (year == null || ((c.getYearFrom() == null || c.getYearFrom() <= year)
+                        && (c.getYearTo() == null || c.getYearTo() >= year)))
+        )).toList();
     }
 
     private ProductDTO toDTO(Product p) {
@@ -241,6 +310,14 @@ public class ProductController {
         dto.setIgv(p.getIgv());
         dto.setDeliveryAvailable(Boolean.TRUE.equals(p.getDeliveryAvailable()));
         if (p.getBranch() != null) dto.setLocalId(p.getBranch().getId());
+        for (ProductCompatibility pc : p.getCompatibilities()) {
+            CompatibilityDTO item = new CompatibilityDTO();
+            item.setMake(pc.getMake());
+            item.setModel(pc.getModel());
+            item.setYearFrom(pc.getYearFrom());
+            item.setYearTo(pc.getYearTo());
+            dto.getCompatibilities().add(item);
+        }
         return dto;
     }
 }

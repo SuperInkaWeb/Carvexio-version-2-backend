@@ -20,5 +20,6 @@ public class ProductDTO {
     private Boolean igv;
     private Boolean deliveryAvailable;
     private Long localId;
+    private java.util.List<CompatibilityDTO> compatibilities = new java.util.ArrayList<>();
 
 }
