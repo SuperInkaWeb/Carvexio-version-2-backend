@@ -9,6 +9,7 @@ import com.saas.automotriz.model.User;
 import com.saas.automotriz.repository.BranchRepository;
 import com.saas.automotriz.repository.BusinessRepository;
 import com.saas.automotriz.repository.ProductRepository;
+import com.saas.automotriz.security.BusinessAccessGuard;
 import com.saas.automotriz.service.CloudinaryService;
 import com.saas.automotriz.service.PlanLimitService;
 import lombok.RequiredArgsConstructor;
@@ -34,14 +35,14 @@ public class ProductController {
     private final CloudinaryService cloudinaryService;
     private final BranchRepository branchRepository;
     private final PlanLimitService planLimitService;
+    private final BusinessAccessGuard accessGuard;
 
     // negocio ve sus productos
     @GetMapping("/my")
     public ResponseEntity<List<ProductDTO>> getMyProducts(@AuthenticationPrincipal User user,
                                                           @RequestParam(required = false) Long localId,
                                                           @RequestParam(required = false) String code) {
-        Business business = businessRepository.findByOwnerId(user.getId())
-                .orElseThrow(() -> new RuntimeException("Negocio no encontrado"));
+        Business business = accessGuard.requireInventory(user);
         List<Product> list;
         if (code != null && !code.isBlank()) {
             // E3-01: ?code= busca por SKU o codigo de barras directo en la BD (usa los indices)
@@ -64,8 +65,7 @@ public class ProductController {
     @PostMapping
     public ResponseEntity<ProductDTO> createProduct(@AuthenticationPrincipal User user,
                                                     @RequestBody ProductRequest request) {
-        Business business = businessRepository.findByOwnerId(user.getId())
-                .orElseThrow(() -> new RuntimeException("Negocio no encontrado"));
+        Business business = accessGuard.requireInventory(user);
         planLimitService.checkProductLimit(business, productRepository.countByBusinessAndActiveTrue(business), 1);
         Product product = new Product();
         product.setBusiness(business);
@@ -78,8 +78,7 @@ public class ProductController {
     @PostMapping("/bulk")
     public ResponseEntity<List<ProductDTO>> createProductsBulk(@AuthenticationPrincipal User user,
                                                               @RequestBody List<ProductRequest> requests) {
-        Business business = businessRepository.findByOwnerId(user.getId())
-                .orElseThrow(() -> new RuntimeException("Negocio no encontrado"));
+        Business business = accessGuard.requireInventory(user);
         planLimitService.checkProductLimit(business, productRepository.countByBusinessAndActiveTrue(business), requests.size());
         // E3-01: dos productos del mismo lote no pueden compartir SKU (la BD aun no los ve)
         Set<String> skusInBatch = new HashSet<>();
@@ -108,9 +107,7 @@ public class ProductController {
         Product product = productRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Producto no encontrado"));
 
-        if (!product.getBusiness().getOwner().getId().equals(user.getId())) {
-            return ResponseEntity.status(403).build();
-        }
+        accessGuard.requireSameBusiness(accessGuard.requireInventory(user), product.getBusiness().getId());
 
         if (request.getLocalId() != null) {
             product.setBranch(resolveOwnedBranch(request.getLocalId(), product.getBusiness()));
@@ -126,9 +123,7 @@ public class ProductController {
         Product product = productRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Producto no encontrado"));
 
-        if (!product.getBusiness().getOwner().getId().equals(user.getId())) {
-            return ResponseEntity.status(403).build();
-        }
+        accessGuard.requireSameBusiness(accessGuard.requireInventory(user), product.getBusiness().getId());
 
         product.setActive(false);
         productRepository.save(product);
@@ -168,9 +163,7 @@ public class ProductController {
         Product product = productRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Producto no encontrado"));
 
-        if (!product.getBusiness().getOwner().getId().equals(user.getId())) {
-            return ResponseEntity.status(403).build();
-        }
+        accessGuard.requireSameBusiness(accessGuard.requireInventory(user), product.getBusiness().getId());
 
         String url = cloudinaryService.uploadImage(file);
         product.setPhotoUrl(url);

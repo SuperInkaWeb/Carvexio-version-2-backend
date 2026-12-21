@@ -5,6 +5,7 @@ import com.saas.automotriz.dto.MessageContactDTO;
 import com.saas.automotriz.model.*;
 import com.saas.automotriz.repository.*;
 import com.saas.automotriz.request.DirectMessageRequest;
+import com.saas.automotriz.service.MembershipService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -22,11 +23,13 @@ public class MessageController {
     private final OrderRepository orderRepository;
     private final BookingRepository bookingRepository;
     private final DirectMessageRepository messageRepository;
+    private final MembershipService membershipService;
 
     @GetMapping("/contacts")
     public ResponseEntity<List<MessageContactDTO>> getContacts(@AuthenticationPrincipal User user,
                                                                 @RequestParam(defaultValue = "client") String mode) {
-        Optional<Business> ownedBusiness = businessRepository.findByOwnerId(user.getId());
+        Optional<Business> ownedBusiness = membershipService.resolveActiveMembership(user)
+                .flatMap(membership -> businessRepository.findById(membership.getBusiness().getId()));
         if (isBusinessMode(mode) && ownedBusiness.isPresent()) {
             Business business = ownedBusiness.get();
             Set<User> clients = new LinkedHashSet<>(orderRepository.findClientsByBusiness(business));
@@ -86,7 +89,8 @@ public class MessageController {
     @GetMapping("/unread-count")
     public ResponseEntity<Map<String, Long>> getUnreadCount(@AuthenticationPrincipal User user,
                                                              @RequestParam(defaultValue = "client") String mode) {
-        long count = isBusinessMode(mode) ? businessRepository.findByOwnerId(user.getId())
+        long count = isBusinessMode(mode) ? membershipService.resolveActiveMembership(user)
+                .flatMap(membership -> businessRepository.findById(membership.getBusiness().getId()))
                 .map(messageRepository::countByBusinessAndSentByBusinessFalseAndReadFalse)
                 .orElse(0L)
                 : messageRepository.countByClientAndSentByBusinessTrueAndReadFalse(user);

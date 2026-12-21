@@ -8,7 +8,7 @@ import com.saas.automotriz.model.BookingStatus;
 import com.saas.automotriz.model.Business;
 import com.saas.automotriz.model.User;
 import com.saas.automotriz.repository.BookingRepository;
-import com.saas.automotriz.repository.BusinessRepository;
+import com.saas.automotriz.security.BusinessAccessGuard;
 import com.saas.automotriz.service.PlanLimitService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -27,7 +27,7 @@ import java.util.List;
 public class ReportController {
 
     private final BookingRepository bookingRepository;
-    private final BusinessRepository businessRepository;
+    private final BusinessAccessGuard accessGuard;
     private final PlanLimitService planLimitService;
 
     @GetMapping
@@ -35,8 +35,7 @@ public class ReportController {
                                                @RequestParam LocalDate start,
                                                @RequestParam LocalDate end,
                                                @RequestParam(required = false) Long localId) {
-        Business business = businessRepository.findByOwnerId(user.getId())
-                .orElseThrow(() -> new RuntimeException("Negocio no encontrado"));
+        Business business = accessGuard.requireReports(user);
         planLimitService.checkReportsAccess(business);
 
         List<Booking> bookings = bookingRepository.findByBusinessAndDateBetween(business, start, end);

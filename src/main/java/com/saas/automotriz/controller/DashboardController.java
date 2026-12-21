@@ -6,8 +6,8 @@ import com.saas.automotriz.model.Business;
 import com.saas.automotriz.model.OrderStatus;
 import com.saas.automotriz.model.User;
 import com.saas.automotriz.repository.BookingRepository;
-import com.saas.automotriz.repository.BusinessRepository;
 import com.saas.automotriz.repository.OrderRepository;
+import com.saas.automotriz.security.BusinessAccessGuard;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -27,14 +27,13 @@ import java.util.Set;
 public class DashboardController {
 
     private final BookingRepository bookingRepository;
-    private final BusinessRepository businessRepository;
     private final OrderRepository orderRepository;
+    private final BusinessAccessGuard accessGuard;
 
     @GetMapping
     public ResponseEntity<DashboardDTO> getDashboard(@AuthenticationPrincipal User user,
                                                      @RequestParam(required = false) Long localId) {
-        Business business = businessRepository.findByOwnerId(user.getId())
-                .orElseThrow(() -> new RuntimeException("Negocio no encontrado"));
+        Business business = accessGuard.requireReports(user);
 
         DashboardDTO dto = new DashboardDTO();
 

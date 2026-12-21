@@ -9,6 +9,7 @@ import com.saas.automotriz.model.User;
 import com.saas.automotriz.repository.BranchRepository;
 import com.saas.automotriz.repository.BusinessRepository;
 import com.saas.automotriz.repository.ServiceRepository;
+import com.saas.automotriz.security.BusinessAccessGuard;
 import com.saas.automotriz.service.PlanLimitService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -26,12 +27,12 @@ public class ServiceController {
     private final BusinessRepository businessRepository;
     private final BranchRepository branchRepository;
     private final PlanLimitService planLimitService;
+    private final BusinessAccessGuard accessGuard;
 
     @GetMapping
     public ResponseEntity<List<ServiceDTO>> getMyServices(@AuthenticationPrincipal User user,
                                                           @RequestParam(required = false) Long localId) {
-        Business business = businessRepository.findByOwnerId(user.getId())
-                .orElseThrow(() -> new RuntimeException("Negocio no encontrado"));
+        Business business = accessGuard.requireServiceCatalog(user);
         List<AutoService> list;
         if (localId != null) {
             list = serviceRepository.findByBusinessAndBranchIdAndActiveTrue(business, localId);
@@ -45,14 +46,11 @@ public class ServiceController {
     @PostMapping
     public ResponseEntity<ServiceDTO> createService(@AuthenticationPrincipal User user,
                                                     @RequestBody ServiceRequest request) {
-        Business business = businessRepository.findByOwnerId(user.getId())
-                .orElseThrow(() -> new RuntimeException("Negocio no encontrado"));
+        Business business = accessGuard.requireServiceCatalog(user);
         planLimitService.checkServiceLimit(business, serviceRepository.countByBusinessAndActiveTrue(business), 1);
         AutoService service = new AutoService();
         service.setBusiness(business);
-        if (request.getLocalId() != null) {
-            branchRepository.findById(request.getLocalId()).ifPresent(service::setBranch);
-        }
+        assignOwnBranch(service, request.getLocalId());
         applyRequest(service, request);
         return ResponseEntity.ok(toDTO(serviceRepository.save(service)));
     }
@@ -60,15 +58,12 @@ public class ServiceController {
     @PostMapping("/bulk")
     public ResponseEntity<List<ServiceDTO>> createServicesBulk(@AuthenticationPrincipal User user,
                                                               @RequestBody List<ServiceRequest> requests) {
-        Business business = businessRepository.findByOwnerId(user.getId())
-                .orElseThrow(() -> new RuntimeException("Negocio no encontrado"));
+        Business business = accessGuard.requireServiceCatalog(user);
         planLimitService.checkServiceLimit(business, serviceRepository.countByBusinessAndActiveTrue(business), requests.size());
         List<AutoService> services = requests.stream().map(request -> {
             AutoService service = new AutoService();
             service.setBusiness(business);
-            if (request.getLocalId() != null) {
-                branchRepository.findById(request.getLocalId()).ifPresent(service::setBranch);
-            }
+            assignOwnBranch(service, request.getLocalId());
             applyRequest(service, request);
             return service;
         }).toList();
@@ -83,13 +78,9 @@ public class ServiceController {
         AutoService service = serviceRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Servicio no encontrado"));
 
-        if (!service.getBusiness().getOwner().getId().equals(user.getId())) {
-            return ResponseEntity.status(403).build();
-        }
+        accessGuard.requireSameBusiness(accessGuard.requireServiceCatalog(user), service.getBusiness().getId());
 
-        if (request.getLocalId() != null) {
-            branchRepository.findById(request.getLocalId()).ifPresent(service::setBranch);
-        }
+        assignOwnBranch(service, request.getLocalId());
         applyRequest(service, request);
         return ResponseEntity.ok(toDTO(serviceRepository.save(service)));
     }
@@ -100,9 +91,7 @@ public class ServiceController {
         AutoService service = serviceRepository.findById(id)  // ← AutoService
                 .orElseThrow(() -> new RuntimeException("Servicio no encontrado"));
 
-        if (!service.getBusiness().getOwner().getId().equals(user.getId())) {
-            return ResponseEntity.status(403).build();
-        }
+        accessGuard.requireSameBusiness(accessGuard.requireServiceCatalog(user), service.getBusiness().getId());
 
         service.setActive(false);
         serviceRepository.save(service);
@@ -120,6 +109,14 @@ public class ServiceController {
                 .stream().map(this::toDTO).toList();
 
         return ResponseEntity.ok(services);
+    }
+
+    // Solo se asigna una sede que pertenezca a la misma empresa del servicio (aislamiento, E2-08).
+    private void assignOwnBranch(AutoService service, Long branchId) {
+        if (branchId == null) return;
+        branchRepository.findById(branchId)
+                .filter(b -> b.getBusiness().getId().equals(service.getBusiness().getId()))
+                .ifPresent(service::setBranch);
     }
 
     private void applyRequest(AutoService service, ServiceRequest r) {  // ← AutoService

@@ -7,6 +7,7 @@ import com.saas.automotriz.model.User;
 import com.saas.automotriz.repository.BusinessRepository;
 import com.saas.automotriz.repository.PlanRepository;
 import com.saas.automotriz.request.PlanRequest;
+import com.saas.automotriz.security.BusinessAccessGuard;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -21,6 +22,7 @@ public class PlanController {
 
     private final PlanRepository planRepository;
     private final BusinessRepository businessRepository;
+    private final BusinessAccessGuard accessGuard;
 
     // público - cualquiera puede ver los planes disponibles
     @GetMapping
@@ -63,8 +65,7 @@ public class PlanController {
     @PutMapping("/{planId}/subscribe")
     public ResponseEntity<Void> subscribeToPlan(@AuthenticationPrincipal User user,
                                                 @PathVariable Long planId) {
-        Business business = businessRepository.findByOwnerId(user.getId())
-                .orElseThrow(() -> new RuntimeException("Negocio no encontrado"));
+        Business business = accessGuard.requireBusinessAdmin(user);
         Plan plan = planRepository.findById(planId)
                 .orElseThrow(() -> new RuntimeException("Plan no encontrado"));
         if (plan.getPrice() != null && plan.getPrice() > 0) {
