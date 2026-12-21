@@ -1,10 +1,6 @@
--- ============================================================================
--- Carvexio · E3-01 · SKU y codigo de barras en productos
--- El proyecto no usa migraciones automaticas en produccion (ddl-auto=validate),
--- por lo que este script debe ejecutarse manualmente una vez en cada entorno,
--- ANTES de desplegar el codigo que usa las columnas.
--- Es idempotente: se puede correr mas de una vez.
--- ============================================================================
+-- =====================================================================
+-- E3-01 - SKU y codigo de barras en productos.
+-- =====================================================================
 
 ALTER TABLE products ADD COLUMN IF NOT EXISTS sku VARCHAR(64);
 ALTER TABLE products ADD COLUMN IF NOT EXISTS barcode VARCHAR(64);

@@ -5,17 +5,28 @@ import com.saas.automotriz.model.Role;
 import com.saas.automotriz.model.User;
 import com.saas.automotriz.repository.BusinessRepository;
 import com.saas.automotriz.repository.UserRepository;
+import com.saas.automotriz.service.Auth0ManagementService;
+import com.saas.automotriz.service.EmailService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.context.annotation.Bean;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.annotation.Transactional;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.util.List;
 
@@ -28,13 +39,33 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * E3-01: SKU y codigo de barras en productos.
- * Prueba de integracion: necesita una base PostgreSQL (igual que AutomotrizApplicationTests).
+ * Prueba de integracion hermetica: levanta su propio Postgres (Testcontainers), igual que las pruebas de E2.
  * Cada prueba se revierte al terminar (@Transactional).
  */
 @SpringBootTest
 @AutoConfigureMockMvc
 @Transactional
+@ActiveProfiles("test")
+@Testcontainers
 class ProductSkuIntegrationTest {
+
+    @Container
+    @ServiceConnection
+    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16");
+
+    @TestConfiguration
+    static class TestBeans {
+        // Evita la validacion real de tokens (sin red). La autenticacion se inyecta en cada request.
+        @Bean
+        JwtDecoder jwtDecoder() {
+            return token -> {
+                throw new UnsupportedOperationException("JwtDecoder no usado en test");
+            };
+        }
+    }
+
+    @MockitoBean Auth0ManagementService auth0ManagementService;
+    @MockitoBean EmailService emailService;
 
     @Autowired MockMvc mvc;
     @Autowired UserRepository users;
