@@ -2,12 +2,15 @@ package com.saas.automotriz.repository;
 
 import com.saas.automotriz.model.Business;
 import com.saas.automotriz.model.Product;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.List;
+import java.util.Optional;
 
 public interface ProductRepository extends JpaRepository<Product, Long> {
     List<Product> findByBusinessAndActiveTrue(Business business);
@@ -39,6 +42,16 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
             + "AND (:year IS NULL OR ((c.yearFrom IS NULL OR c.yearFrom <= :year) AND (c.yearTo IS NULL OR c.yearTo >= :year)))")
     List<Long> findIdsByVehicleInBusiness(@Param("business") Business business, @Param("make") String make,
                                           @Param("model") String model, @Param("year") Integer year);
+
+    // E3-04: bloquea la fila del producto mientras dura la transaccion, para que dos movimientos
+    // simultaneos no se pisen y el Kardex siempre cuadre. Solo usar dentro de @Transactional.
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM Product p WHERE p.id = :id")
+    Optional<Product> findByIdForUpdate(@Param("id") Long id);
+
+    // E3-04: stock actual leido de la BD (no del cache de la sesion).
+    @Query("SELECT COALESCE(p.stock, 0) FROM Product p WHERE p.id = :id")
+    int currentStock(@Param("id") Long id);
 
     List<Product> findByBrandIgnoreCaseAndActiveTrue(String brand);
     List<Product> findByPriceBetweenAndActiveTrue(Double minPrice, Double maxPrice);
