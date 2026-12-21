@@ -189,7 +189,8 @@ class TenantIsolationIntegrationTest {
         serviceB = services.save(serviceB);
 
         mvc.perform(body(put("/api/services/" + serviceB.getId()), "{\"localId\":" + branchA.getId() + "}")
-                .with(empresa(ownerB)));
+                .with(empresa(ownerB)))
+                .andExpect(status().isOk());
 
         Branch assigned = services.findById(serviceB.getId()).orElseThrow().getBranch();
         assertNull(assigned, "Un servicio de B quedo apuntando a una sede de A");
