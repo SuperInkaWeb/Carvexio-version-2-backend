@@ -15,6 +15,8 @@ public class ProductDTO {
     private Long businessId;
     private String businessName;
     private String supplier;
+    private String sku;
+    private String barcode;
     private Boolean igv;
     private Boolean deliveryAvailable;
     private Long localId;

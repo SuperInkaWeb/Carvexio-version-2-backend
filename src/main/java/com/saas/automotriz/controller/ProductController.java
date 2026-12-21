@@ -13,12 +13,17 @@ import com.saas.automotriz.security.BusinessAccessGuard;
 import com.saas.automotriz.service.CloudinaryService;
 import com.saas.automotriz.service.PlanLimitService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 @RestController
 @RequestMapping("/api/products")
@@ -35,10 +40,19 @@ public class ProductController {
     // negocio ve sus productos
     @GetMapping("/my")
     public ResponseEntity<List<ProductDTO>> getMyProducts(@AuthenticationPrincipal User user,
-                                                          @RequestParam(required = false) Long localId) {
+                                                          @RequestParam(required = false) Long localId,
+                                                          @RequestParam(required = false) String code) {
         Business business = accessGuard.requireInventory(user);
         List<Product> list;
-        if (localId != null) {
+        if (code != null && !code.isBlank()) {
+            // E3-01: ?code= busca por SKU o codigo de barras directo en la BD (usa los indices)
+            list = productRepository.findByBusinessAndCode(business, code.trim());
+            if (localId != null) {
+                list = list.stream()
+                        .filter(p -> p.getBranch() != null && localId.equals(p.getBranch().getId()))
+                        .toList();
+            }
+        } else if (localId != null) {
             list = productRepository.findByBusinessAndBranchIdAndActiveTrue(business, localId);
         } else {
             list = productRepository.findByBusinessAndActiveTrue(business);
@@ -66,6 +80,14 @@ public class ProductController {
                                                               @RequestBody List<ProductRequest> requests) {
         Business business = accessGuard.requireInventory(user);
         planLimitService.checkProductLimit(business, productRepository.countByBusinessAndActiveTrue(business), requests.size());
+        // E3-01: dos productos del mismo lote no pueden compartir SKU (la BD aun no los ve)
+        Set<String> skusInBatch = new HashSet<>();
+        for (ProductRequest request : requests) {
+            String sku = normalizeCode(request.getSku(), "SKU");
+            if (sku != null && !skusInBatch.add(sku.toLowerCase(Locale.ROOT))) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "SKU repetido en el lote: " + sku);
+            }
+        }
         List<Product> products = requests.stream().map(request -> {
             Product product = new Product();
             product.setBusiness(business);
@@ -178,8 +200,28 @@ public class ProductController {
         if (r.getCategory() != null) product.setCategory(r.getCategory());
         if (r.getBrand() != null) product.setBrand(r.getBrand());
         if (r.getSupplier() != null) product.setSupplier(r.getSupplier());
+        if (r.getSku() != null) {
+            String sku = normalizeCode(r.getSku(), "SKU");
+            if (sku != null && productRepository.existsByBusinessAndSkuIgnoreCaseAndActiveTrueAndIdNot(
+                    product.getBusiness(), sku, product.getId() == null ? -1L : product.getId())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Ya existe un producto con el SKU " + sku);
+            }
+            product.setSku(sku);
+        }
+        if (r.getBarcode() != null) product.setBarcode(normalizeCode(r.getBarcode(), "codigo de barras"));
         if (r.getIgv() != null) product.setIgv(r.getIgv());
         if (r.getDeliveryAvailable() != null) product.setDeliveryAvailable(r.getDeliveryAvailable());
+    }
+
+    // E3-01: recorta espacios; vacio equivale a "sin codigo"; maximo 64 caracteres.
+    private String normalizeCode(String value, String label) {
+        if (value == null) return null;
+        String clean = value.trim();
+        if (clean.isEmpty()) return null;
+        if (clean.length() > 64) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El " + label + " no puede superar 64 caracteres");
+        }
+        return clean;
     }
 
     private ProductDTO toDTO(Product p) {
@@ -191,6 +233,8 @@ public class ProductController {
         dto.setStock(p.getStock());
         dto.setCategory(p.getCategory());
         dto.setBrand(p.getBrand());
+        dto.setSku(p.getSku());
+        dto.setBarcode(p.getBarcode());
         dto.setPhotoUrl(p.getPhotoUrl());
         dto.setBusinessId(p.getBusiness().getId());
         dto.setBusinessName(p.getBusiness().getName());

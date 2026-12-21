@@ -11,6 +11,8 @@ public class ProductRequest {
     private String category;
     private String brand;
     private String supplier;
+    private String sku;
+    private String barcode;
     private Boolean igv;
     private Boolean deliveryAvailable;
     private Long localId;

@@ -26,6 +26,14 @@ public class Product {
 
     private Boolean active = true; // soft delete
     private String supplier; // nombre del proveedor
+
+    // E3-01: codigo interno del negocio (unico por negocio entre productos activos)
+    @Column(length = 64)
+    private String sku;
+
+    // E3-01: codigo de barras (EAN/UPC); puede repetirse, no es clave de negocio
+    @Column(length = 64)
+    private String barcode;
     private Boolean igv = false;
     private Boolean deliveryAvailable = false;
     @ManyToOne

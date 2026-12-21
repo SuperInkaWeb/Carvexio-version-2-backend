@@ -15,6 +15,13 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
     List<Product> findByBusinessAndBranchIdAndActiveTrue(Business business, Long branchId);
     List<Product> findByCategoryIgnoreCaseAndActiveTrue(String category);
     List<Product> findByNameContainingIgnoreCaseAndActiveTrue(String name);
+    // E3-01: el SKU debe ser unico por negocio (sin distinguir mayusculas) entre productos activos.
+    boolean existsByBusinessAndSkuIgnoreCaseAndActiveTrueAndIdNot(Business business, String sku, Long id);
+
+    // E3-01: busqueda por SKU (sin distinguir mayusculas) o codigo de barras exacto, dentro del negocio.
+    // Usa lower(sku) y barcode, las mismas columnas de los indices de la migracion.
+    @Query("SELECT p FROM Product p WHERE p.business = :business AND p.active = true AND (lower(p.sku) = lower(:code) OR p.barcode = :code)")
+    List<Product> findByBusinessAndCode(@Param("business") Business business, @Param("code") String code);
 
     List<Product> findByBrandIgnoreCaseAndActiveTrue(String brand);
     List<Product> findByPriceBetweenAndActiveTrue(Double minPrice, Double maxPrice);
