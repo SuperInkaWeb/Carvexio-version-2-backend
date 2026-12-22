@@ -63,7 +63,7 @@ public class ProductController {
             list = productRepository.findByBusinessAndActiveTrue(business);
         }
         // E3-02: filtra los repuestos que sirven para un vehiculo (marca, modelo, ano)
-        list = filterByVehicle(list, make, model, year);
+        list = filterByVehicle(list, business, make, model, year);
         List<ProductDTO> products = list.stream().map(this::toDTO).toList();
         return ResponseEntity.ok(products);
     }
@@ -148,6 +148,8 @@ public class ProductController {
             @RequestParam(required = false) String model,
             @RequestParam(required = false) Integer year) {
 
+        // E3-02: si piden un vehiculo, la BD calcula primero que productos sirven (join, con indice)
+        Set<Long> vehicleIds = vehicleMatches(null, make, model, year);
         List<Product> results;
 
         if (name != null) {
@@ -158,13 +160,18 @@ public class ProductController {
             results = productRepository.findByBrandIgnoreCaseAndActiveTrue(brand);
         } else if (minPrice != null && maxPrice != null) {
             results = productRepository.findByPriceBetweenAndActiveTrue(minPrice, maxPrice);
+        } else if (vehicleIds != null) {
+            // Solo filtro por vehiculo: se parte directo de lo que la BD ya encontro
+            results = productRepository.findAllById(vehicleIds);
         } else {
             results = productRepository.findAll()
                     .stream().filter(p -> p.getActive()).toList();
         }
 
         // E3-02: ademas del filtro principal, se puede acotar por vehiculo
-        results = filterByVehicle(results, make, model, year);
+        if (vehicleIds != null) {
+            results = results.stream().filter(p -> vehicleIds.contains(p.getId())).toList();
+        }
         return ResponseEntity.ok(results.stream().map(this::toDTO).toList());
     }
 
@@ -208,6 +215,9 @@ public class ProductController {
         // E3-03: se valida antes de modificar nada, contra los valores que quedarian guardados
         validateStockLimits(r.getMinStock() != null ? r.getMinStock() : product.getMinStock(),
                 r.getMaxStock() != null ? r.getMaxStock() : product.getMaxStock());
+        // E3-02: la lista de compatibilidades se valida entera ANTES de modificar el producto
+        List<ProductCompatibility> newCompatibilities =
+                r.getCompatibilities() == null ? null : toCompatibilities(r.getCompatibilities());
         if (r.getName() != null) product.setName(r.getName());
         if (r.getDescription() != null) product.setDescription(r.getDescription());
         if (r.getPrice() != null) product.setPrice(r.getPrice());
@@ -226,9 +236,9 @@ public class ProductController {
         if (r.getBarcode() != null) product.setBarcode(normalizeCode(r.getBarcode(), "codigo de barras"));
         if (r.getMinStock() != null) product.setMinStock(r.getMinStock());
         if (r.getMaxStock() != null) product.setMaxStock(r.getMaxStock());
-        if (r.getCompatibilities() != null) {
+        if (newCompatibilities != null) {
             product.getCompatibilities().clear();
-            product.getCompatibilities().addAll(toCompatibilities(r.getCompatibilities()));
+            product.getCompatibilities().addAll(newCompatibilities);
         }
         if (r.getIgv() != null) product.setIgv(r.getIgv());
         if (r.getDeliveryAvailable() != null) product.setDeliveryAvailable(r.getDeliveryAvailable());
@@ -280,7 +290,7 @@ public class ProductController {
             if (from != null && to != null && from > to) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El ano inicial no puede ser mayor que el final");
             }
-            String key = make.toLowerCase() + "|" + model.toLowerCase() + "|" + from + "|" + to;
+            String key = make.toLowerCase(Locale.ROOT) + "|" + model.toLowerCase(Locale.ROOT) + "|" + from + "|" + to;
             if (!seen.add(key)) continue; // repetida: se ignora
             ProductCompatibility pc = new ProductCompatibility();
             pc.setMake(make);
@@ -294,18 +304,25 @@ public class ProductController {
 
     // E3-02: un producto sirve para el vehiculo si alguna compatibilidad coincide en
     // marca, modelo (vacio = todos) y ano (dentro del rango). Sin filtros devuelve todo.
-    private List<Product> filterByVehicle(List<Product> list, String make, String model, Integer year) {
+    // Quien decide es la BD (join a product_compatibilities), no un filtro en memoria.
+    private List<Product> filterByVehicle(List<Product> list, Business business, String make, String model, Integer year) {
+        Set<Long> ids = vehicleMatches(business, make, model, year);
+        if (ids == null) return list;
+        return list.stream().filter(p -> ids.contains(p.getId())).toList();
+    }
+
+    // Ids de los productos compatibles con el vehiculo pedido; null si no se pidio ningun filtro.
+    // Con business, solo los de ese negocio.
+    private Set<Long> vehicleMatches(Business business, String make, String model, Integer year) {
         boolean hasMake = make != null && !make.isBlank();
         boolean hasModel = model != null && !model.isBlank();
-        if (!hasMake && !hasModel && year == null) return list;
-        String wantedMake = hasMake ? make.trim() : null;
-        String wantedModel = hasModel ? model.trim() : null;
-        return list.stream().filter(p -> p.getCompatibilities().stream().anyMatch(c ->
-                (wantedMake == null || wantedMake.equalsIgnoreCase(c.getMake()))
-                && (wantedModel == null || c.getModel() == null || wantedModel.equalsIgnoreCase(c.getModel()))
-                && (year == null || ((c.getYearFrom() == null || c.getYearFrom() <= year)
-                        && (c.getYearTo() == null || c.getYearTo() >= year)))
-        )).toList();
+        if (!hasMake && !hasModel && year == null) return null;
+        String wantedMake = hasMake ? make.trim().toLowerCase(Locale.ROOT) : null;
+        String wantedModel = hasModel ? model.trim().toLowerCase(Locale.ROOT) : null;
+        List<Long> ids = business == null
+                ? productRepository.findIdsByVehicle(wantedMake, wantedModel, year)
+                : productRepository.findIdsByVehicleInBusiness(business, wantedMake, wantedModel, year);
+        return new HashSet<>(ids);
     }
 
     private static boolean isLowStock(Product p) {

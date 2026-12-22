@@ -2,6 +2,9 @@ package com.saas.automotriz.model;
 
 import jakarta.persistence.*;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
+import lombok.ToString;
+import org.hibernate.annotations.BatchSize;
 import org.hibernate.annotations.CreationTimestamp;
 
 import java.time.LocalDateTime;
@@ -42,7 +45,11 @@ public class Product {
     private String barcode;
 
     // E3-02: vehiculos compatibles (marca / modelo / rango de anos)
-    @ElementCollection(fetch = FetchType.EAGER)
+    // Carga bajo demanda y por lotes: una consulta cada 50 productos, no una por producto.
+    @ElementCollection(fetch = FetchType.LAZY)
+    @BatchSize(size = 50)
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
     @CollectionTable(name = "product_compatibilities", joinColumns = @JoinColumn(name = "product_id"))
     private List<ProductCompatibility> compatibilities = new ArrayList<>();
 
