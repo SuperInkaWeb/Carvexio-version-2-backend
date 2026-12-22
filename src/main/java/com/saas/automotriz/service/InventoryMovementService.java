@@ -108,6 +108,21 @@ public class InventoryMovementService {
         return before == newStock ? null : log(product, InventoryMovementType.AJUSTE, before, newStock, note, null, user);
     }
 
+    /**
+     * Aplica el resultado de un conteo fisico (E3-05): deja el stock en lo contado y registra el AJUSTE
+     * con la referencia del conteo. El producto ya debe venir bloqueado ({@code findByIdForUpdate})
+     * dentro de la transaccion del que llama. Devuelve null si no hay diferencia.
+     */
+    @Transactional
+    public InventoryMovement applyCountedStock(Product lockedProduct, int counted, String note, String reference, User user) {
+        if (counted < 0 || counted > MAX_QUANTITY) throw bad("Indique un stock valido (0 a " + MAX_QUANTITY + ")");
+        int before = lockedProduct.getStock() == null ? 0 : lockedProduct.getStock();
+        if (before == counted) return null;
+        lockedProduct.setStock(counted);
+        productRepository.save(lockedProduct);
+        return log(lockedProduct, InventoryMovementType.AJUSTE, before, counted, cleanNote(note), reference, user);
+    }
+
     @Transactional(readOnly = true)
     public List<InventoryMovementDTO> kardexOfProduct(Business business, Long productId, Integer limit) {
         return movementRepository
