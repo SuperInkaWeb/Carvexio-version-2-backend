@@ -34,6 +34,7 @@ public class InventoryMovementService {
 
     private final ProductRepository productRepository;
     private final InventoryMovementRepository movementRepository;
+    private final WarehouseStockService warehouseStockService;
 
     /** Aplica un movimiento manual (entrada, salida o ajuste) sobre un producto de la empresa. */
     @Transactional
@@ -151,6 +152,8 @@ public class InventoryMovementService {
             m.setCreatedById(user.getId());
             m.setCreatedByEmail(user.getEmail());
         }
+        // E3-06: el cambio del stock total se refleja en los almacenes (siempre cuadran).
+        warehouseStockService.applyDelta(product, after - before);
         return movementRepository.save(m);
     }
 
