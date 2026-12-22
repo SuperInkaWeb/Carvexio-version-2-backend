@@ -5,6 +5,7 @@ import lombok.Data;
 import org.hibernate.annotations.CreationTimestamp;
 
 import java.time.LocalDateTime;
+import java.math.BigDecimal;
 
 /**
  * Una linea del Kardex (E3-04): cada vez que cambia el stock de un producto se guarda
@@ -54,6 +55,10 @@ public class InventoryMovement {
     /** Origen del movimiento, por ejemplo "Pedido #12". */
     @Column(length = 100)
     private String reference;
+
+    /** E3-07: costo unitario con el que entro (solo en una ENTRADA con costo indicado). */
+    @Column(precision = 14, scale = 4)
+    private BigDecimal unitCost;
 
     // Se guardan como datos simples (no FK) para que el historial sobreviva si se borra el usuario.
     private Long createdById;

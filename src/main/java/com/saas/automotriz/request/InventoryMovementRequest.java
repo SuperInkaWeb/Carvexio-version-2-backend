@@ -2,6 +2,7 @@ package com.saas.automotriz.request;
 
 import com.saas.automotriz.model.InventoryMovementType;
 import lombok.Data;
+import java.math.BigDecimal;
 
 @Data
 public class InventoryMovementRequest {
@@ -10,4 +11,6 @@ public class InventoryMovementRequest {
     private Integer quantity;
     /** Obligatoria en los ajustes. */
     private String note;
+    /** Solo en una ENTRADA, opcional (E3-07): lo que costo cada unidad. Alimenta el costo promedio del producto. */
+    private BigDecimal unitCost;
 }

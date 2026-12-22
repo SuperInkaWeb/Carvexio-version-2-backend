@@ -17,6 +17,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.List;
 
 /**
@@ -28,6 +30,8 @@ import java.util.List;
 public class InventoryMovementService {
 
     private static final int MAX_QUANTITY = 1_000_000;
+    private static final int COST_SCALE = 4;
+    private static final BigDecimal MAX_COST = new BigDecimal("1000000");
     private static final int MAX_NOTE = 255;
     private static final int DEFAULT_LIMIT = 100;
     private static final int MAX_LIMIT = 500;
@@ -53,6 +57,12 @@ public class InventoryMovementService {
                 .filter(p -> p.getBusiness().getId().equals(business.getId()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Producto no encontrado"));
 
+        // E3-07: el costo solo tiene sentido en una entrada.
+        BigDecimal entryCost = cleanCost(request.getUnitCost());
+        if (entryCost != null && request.getType() != InventoryMovementType.ENTRADA) {
+            throw bad("El costo solo se indica en una entrada");
+        }
+
         int before = product.getStock() == null ? 0 : product.getStock();
         int after;
         switch (request.getType()) {
@@ -77,8 +87,38 @@ public class InventoryMovementService {
         }
 
         product.setStock(after);
+        if (entryCost != null) {
+            product.setUnitCost(averageCost(before, product.getUnitCost(), quantity, entryCost));
+        }
         productRepository.save(product);
-        return log(product, request.getType(), before, after, note, null, user);
+        InventoryMovement movement = log(product, request.getType(), before, after, note, null, user);
+        if (entryCost != null) {
+            movement.setUnitCost(entryCost);
+            movement = movementRepository.save(movement);
+        }
+        return movement;
+    }
+
+    /**
+     * Costo promedio ponderado (E3-07): mezcla el costo de lo que ya habia con el de la entrada nueva.
+     * Ejemplo: 10 unidades a 20 + 10 a 30 = 20 unidades a 25. Sin stock o sin costo previo, manda el de la entrada.
+     */
+    static BigDecimal averageCost(int stockBefore, BigDecimal costBefore, int enteredQty, BigDecimal enteredCost) {
+        if (costBefore == null || stockBefore <= 0) {
+            return enteredCost.setScale(COST_SCALE, RoundingMode.HALF_UP);
+        }
+        BigDecimal valueBefore = costBefore.multiply(BigDecimal.valueOf(stockBefore));
+        BigDecimal valueEntered = enteredCost.multiply(BigDecimal.valueOf(enteredQty));
+        return valueBefore.add(valueEntered)
+                .divide(BigDecimal.valueOf((long) stockBefore + enteredQty), COST_SCALE, RoundingMode.HALF_UP);
+    }
+
+    /** Valida un costo unitario: vacio es valido (sin costo); no puede ser negativo ni exagerado. */
+    public static BigDecimal cleanCost(BigDecimal cost) {
+        if (cost == null) return null;
+        if (cost.signum() < 0) throw bad("El costo no puede ser negativo");
+        if (cost.compareTo(MAX_COST) > 0) throw bad("El costo no puede superar " + MAX_COST.toPlainString());
+        return cost.setScale(COST_SCALE, RoundingMode.HALF_UP);
     }
 
     /**
