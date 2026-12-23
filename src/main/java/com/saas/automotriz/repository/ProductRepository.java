@@ -23,6 +23,23 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
     @Query("SELECT p FROM Product p WHERE p.business = :business AND p.active = true AND (lower(p.sku) = lower(:code) OR p.barcode = :code)")
     List<Product> findByBusinessAndCode(@Param("business") Business business, @Param("code") String code);
 
+    // E3-02: productos compatibles con un vehiculo, resuelto en la BD con un join a product_compatibilities.
+    // make/model llegan ya en minusculas (usa el indice lower(make)); null = no filtrar por ese dato.
+    // Modelo vacio en la compatibilidad = todos los modelos de la marca; anos vacios = sin limite.
+    @Query("SELECT DISTINCT p.id FROM Product p JOIN p.compatibilities c WHERE p.active = true "
+            + "AND (:make IS NULL OR lower(c.make) = :make) "
+            + "AND (:model IS NULL OR c.model IS NULL OR lower(c.model) = :model) "
+            + "AND (:year IS NULL OR ((c.yearFrom IS NULL OR c.yearFrom <= :year) AND (c.yearTo IS NULL OR c.yearTo >= :year)))")
+    List<Long> findIdsByVehicle(@Param("make") String make, @Param("model") String model, @Param("year") Integer year);
+
+    // Lo mismo, acotado a los productos de un negocio.
+    @Query("SELECT DISTINCT p.id FROM Product p JOIN p.compatibilities c WHERE p.active = true AND p.business = :business "
+            + "AND (:make IS NULL OR lower(c.make) = :make) "
+            + "AND (:model IS NULL OR c.model IS NULL OR lower(c.model) = :model) "
+            + "AND (:year IS NULL OR ((c.yearFrom IS NULL OR c.yearFrom <= :year) AND (c.yearTo IS NULL OR c.yearTo >= :year)))")
+    List<Long> findIdsByVehicleInBusiness(@Param("business") Business business, @Param("make") String make,
+                                          @Param("model") String model, @Param("year") Integer year);
+
     List<Product> findByBrandIgnoreCaseAndActiveTrue(String brand);
     List<Product> findByPriceBetweenAndActiveTrue(Double minPrice, Double maxPrice);
 
