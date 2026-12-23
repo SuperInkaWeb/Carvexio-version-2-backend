@@ -5,6 +5,8 @@ import lombok.Data;
 import org.hibernate.annotations.CreationTimestamp;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
 @Data
 @Entity
@@ -34,6 +36,12 @@ public class Product {
     // E3-01: codigo de barras (EAN/UPC); puede repetirse, no es clave de negocio
     @Column(length = 64)
     private String barcode;
+
+    // E3-02: vehiculos compatibles (marca / modelo / rango de anos)
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "product_compatibilities", joinColumns = @JoinColumn(name = "product_id"))
+    private List<ProductCompatibility> compatibilities = new ArrayList<>();
+
     private Boolean igv = false;
     private Boolean deliveryAvailable = false;
     @ManyToOne
