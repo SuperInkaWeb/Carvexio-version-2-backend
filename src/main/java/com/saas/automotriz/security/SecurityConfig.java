@@ -61,6 +61,7 @@ public class SecurityConfig {
                 // CAR-B03: gestión de negocio restringida al rol EMPRESA.
                 // (Los GET públicos de catálogo ya están permitidos arriba y se evalúan primero.)
                 .requestMatchers("/api/inventory/**").hasAuthority("EMPRESA")
+                .requestMatchers("/api/work-orders/**").hasAuthority("EMPRESA")
                 .requestMatchers("/api/crm/**").hasAuthority("EMPRESA")
                 .requestMatchers("/api/reports/**").hasAuthority("EMPRESA")
                 .requestMatchers("/api/dashboard/**").hasAuthority("EMPRESA")
