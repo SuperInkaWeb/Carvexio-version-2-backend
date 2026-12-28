@@ -263,6 +263,7 @@ public class ProductController {
         }
         if (r.getIgv() != null) product.setIgv(r.getIgv());
         if (r.getDeliveryAvailable() != null) product.setDeliveryAvailable(r.getDeliveryAvailable());
+        if (r.getTrackLots() != null) product.setTrackLots(r.getTrackLots());
     }
 
     // E3-01: recorta espacios; vacio equivale a "sin codigo"; maximo 64 caracteres.
@@ -376,6 +377,7 @@ public class ProductController {
         dto.setBusinessName(p.getBusiness().getName());
         dto.setIgv(p.getIgv());
         dto.setDeliveryAvailable(Boolean.TRUE.equals(p.getDeliveryAvailable()));
+        dto.setTrackLots(Boolean.TRUE.equals(p.getTrackLots()));
         if (p.getBranch() != null) dto.setLocalId(p.getBranch().getId());
         for (ProductCompatibility pc : p.getCompatibilities()) {
             CompatibilityDTO item = new CompatibilityDTO();

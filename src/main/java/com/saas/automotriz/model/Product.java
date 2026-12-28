@@ -31,6 +31,10 @@ public class Product {
     private Integer minStock;
     private Integer maxStock;
 
+    // E3-08: si es true, el stock se reparte en lotes (con vencimiento) y las salidas siguen FEFO/FIFO.
+    @Column(nullable = false)
+    private Boolean trackLots = false;
+
     // E3-07: costo unitario (promedio ponderado de las entradas). Es dato interno: nunca sale en el JSON
     // de productos (el catalogo es publico); solo lo ve el reporte de valorizacion del administrador.
     @JsonIgnore

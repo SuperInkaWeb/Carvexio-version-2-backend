@@ -39,6 +39,7 @@ public class InventoryMovementService {
     private final ProductRepository productRepository;
     private final InventoryMovementRepository movementRepository;
     private final WarehouseStockService warehouseStockService;
+    private final LotService lotService;
 
     /** Aplica un movimiento manual (entrada, salida o ajuste) sobre un producto de la empresa. */
     @Transactional
@@ -62,6 +63,8 @@ public class InventoryMovementService {
         if (entryCost != null && request.getType() != InventoryMovementType.ENTRADA) {
             throw bad("El costo solo se indica en una entrada");
         }
+        // E3-08: el lote y su vencimiento tambien se validan antes de cambiar nada.
+        LotService.LotInput lotInput = lotService.validateInput(product, request, entryCost);
 
         int before = product.getStock() == null ? 0 : product.getStock();
         int after;
@@ -75,6 +78,8 @@ public class InventoryMovementService {
                 if (quantity > before) {
                     throw bad("Stock insuficiente: hay " + before + " y se intenta sacar " + quantity);
                 }
+                // E3-08: en un producto con lotes solo se puede vender lo que no vencio.
+                lotService.requireSellable(product, before, quantity);
                 after = before - quantity;
             }
             case AJUSTE -> {
@@ -92,7 +97,7 @@ public class InventoryMovementService {
         }
         productRepository.save(product);
         // El costo de la entrada se anota al crear el movimiento: un solo guardado.
-        return log(product, request.getType(), before, after, note, null, user, entryCost);
+        return log(product, request.getType(), before, after, note, null, user, entryCost, lotInput);
     }
 
     /**
@@ -175,11 +180,12 @@ public class InventoryMovementService {
 
     private InventoryMovement log(Product product, InventoryMovementType type, int before, int after,
                                   String note, String reference, User user) {
-        return log(product, type, before, after, note, reference, user, null);
+        return log(product, type, before, after, note, reference, user, null, null);
     }
 
     private InventoryMovement log(Product product, InventoryMovementType type, int before, int after,
-                                  String note, String reference, User user, BigDecimal unitCost) {
+                                  String note, String reference, User user, BigDecimal unitCost,
+                                  LotService.LotInput lotInput) {
         InventoryMovement m = new InventoryMovement();
         m.setBusiness(product.getBusiness());
         m.setProduct(product);
@@ -196,7 +202,10 @@ public class InventoryMovementService {
         }
         // E3-06: el cambio del stock total se refleja en los almacenes (siempre cuadran).
         warehouseStockService.applyDelta(product, after - before);
-        return movementRepository.save(m);
+        InventoryMovement saved = movementRepository.save(m);
+        // E3-08: en un producto con lotes, el cambio se reparte en sus lotes (y queda la trazabilidad).
+        lotService.apply(product, type, before, after - before, saved, lotInput);
+        return saved;
     }
 
     private static PageRequest page(Integer limit) {
