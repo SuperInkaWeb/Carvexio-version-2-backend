@@ -8,6 +8,8 @@ public class ProductRequest {
     private String description;
     private Double price;
     private Integer stock;
+    private Integer minStock;
+    private Integer maxStock;
     private String category;
     private String brand;
     private String supplier;

@@ -70,6 +70,8 @@ class ProductCompatibilityIntegrationTest {
     @Autowired MockMvc mvc;
     @Autowired UserRepository users;
     @Autowired BusinessRepository businesses;
+    @Autowired jakarta.persistence.EntityManager em;
+    @Autowired com.saas.automotriz.repository.ProductRepository products;
 
     private RequestPostProcessor owner;
 
@@ -197,5 +199,101 @@ class ProductCompatibilityIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.compatibilities.length()").value(1))
                 .andExpect(jsonPath("$.compatibilities[0].make").value("Toyota"));
+    }
+
+    // ---- Mejoras de la revision del PR #14 ----
+
+    @Test
+    void editarConCompatibilidadInvalidaNoTocaNadaDelProducto() throws Exception {
+        long id = crearOk(body("Filtro", COROLLA));
+        // La lista invalida se rechaza ANTES de modificar el producto: ni el nombre ni las compatibilidades cambian.
+        mvc.perform(put("/api/products/" + id).with(owner).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Nombre nuevo\",\"compatibilities\":[{\"make\":\"\"}]}"))
+                .andExpect(status().isBadRequest());
+        em.flush();
+        em.clear();
+        mvc.perform(get("/api/products/my").with(owner))
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].name").value("Filtro"))
+                .andExpect(jsonPath("$[0].compatibilities.length()").value(1))
+                .andExpect(jsonPath("$[0].compatibilities[0].make").value("Toyota"));
+    }
+
+    @Test
+    void laBusquedaGlobalPorVehiculoEncuentraProductosDeVariosNegocios() throws Exception {
+        crearOk(body("Filtro Corolla", COROLLA));
+        crearOk(body("Aceite", null));
+
+        User u2 = new User();
+        u2.setEmail("compat2@test.local");
+        u2.setName("Otro taller");
+        u2.setRole(Role.EMPRESA);
+        u2 = users.save(u2);
+        Business b2 = new Business();
+        b2.setName("Otro taller");
+        b2.setOwner(u2);
+        businesses.save(b2);
+        RequestPostProcessor owner2 = authentication(new UsernamePasswordAuthenticationToken(
+                u2, null, List.of(new SimpleGrantedAuthority("EMPRESA"))));
+        mvc.perform(post("/api/products").with(owner2).contentType(MediaType.APPLICATION_JSON)
+                .content(body("Bujia Toyota", "[{\"make\":\"Toyota\"}]"))).andExpect(status().isOk());
+
+        // solo marca: aparecen los de los dos negocios y no el que no tiene compatibilidades
+        mvc.perform(get("/api/products/search").with(owner).param("make", "toyota"))
+                .andExpect(jsonPath("$[?(@.name=='Filtro Corolla')]").isNotEmpty())
+                .andExpect(jsonPath("$[?(@.name=='Bujia Toyota')]").isNotEmpty())
+                .andExpect(jsonPath("$[?(@.name=='Aceite')]").isEmpty());
+        // marca + modelo: la bujia sirve para todos los modelos de la marca
+        mvc.perform(get("/api/products/search").with(owner).param("make", "Toyota").param("model", "Hilux"))
+                .andExpect(jsonPath("$[?(@.name=='Bujia Toyota')]").isNotEmpty())
+                .andExpect(jsonPath("$[?(@.name=='Filtro Corolla')]").isEmpty());
+        // combinado con otro filtro (nombre) se acota
+        mvc.perform(get("/api/products/search").with(owner).param("name", "Filtro").param("make", "Toyota"))
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].name").value("Filtro Corolla"));
+        // otra marca: nada
+        mvc.perform(get("/api/products/search").with(owner).param("make", "Honda"))
+                .andExpect(jsonPath("$.length()").value(0));
+    }
+
+    @Test
+    void laClaveDeDuplicadosNoDependeDeMayusculas() throws Exception {
+        crear(body("Filtro", "[{\"make\":\"TOYOTA\",\"model\":\"COROLLA\"},{\"make\":\"toyota\",\"model\":\"corolla\"}]"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.compatibilities.length()").value(1));
+    }
+
+    @Test
+    void listarProductosNoHaceUnaConsultaPorProducto() throws Exception {
+        // Se crean directo en la BD (la API tiene un limite de productos por plan).
+        Business business = businesses.findByOwnerId(
+                users.findFirstByEmailIgnoreCase("compat@test.local").orElseThrow().getId()).orElseThrow();
+        for (int i = 0; i < 30; i++) {
+            com.saas.automotriz.model.Product pr = new com.saas.automotriz.model.Product();
+            pr.setBusiness(business);
+            pr.setName("Producto " + i);
+            pr.setPrice(10.0);
+            pr.setStock(5);
+            pr.setActive(true);
+            com.saas.automotriz.model.ProductCompatibility pc = new com.saas.automotriz.model.ProductCompatibility();
+            pc.setMake("Toyota");
+            pc.setModel("Corolla");
+            pr.getCompatibilities().add(pc);
+            products.save(pr);
+        }
+        em.flush();
+        em.clear();
+        org.hibernate.stat.Statistics stats = em.getEntityManagerFactory()
+                .unwrap(org.hibernate.SessionFactory.class).getStatistics();
+        stats.setStatisticsEnabled(true);
+        stats.clear();
+
+        mvc.perform(get("/api/products/my").with(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(30))
+                .andExpect(jsonPath("$[0].compatibilities.length()").value(1));
+
+        // Antes: una consulta por producto (mas de 30). Ahora las compatibilidades vienen por lotes.
+        org.assertj.core.api.Assertions.assertThat(stats.getPrepareStatementCount()).isLessThan(15);
     }
 }

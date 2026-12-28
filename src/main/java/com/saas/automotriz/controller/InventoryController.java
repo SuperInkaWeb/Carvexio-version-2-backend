@@ -21,6 +21,8 @@ public class InventoryController {
     private final ProductRepository productRepository;
     private final BusinessAccessGuard accessGuard;
 
+    private static final int DEFAULT_MIN_STOCK = 5;
+
     // ver todo el inventario
     @GetMapping
     public ResponseEntity<List<ProductDTO>> getInventory(@AuthenticationPrincipal User user,
@@ -36,19 +38,28 @@ public class InventoryController {
         return ResponseEntity.ok(products);
     }
 
-    // alertas de stock bajo (por defecto avisa cuando stock <= 5)
+    // alertas de stock bajo.
+    // E3-03: sin ?minStock cada producto usa su propio minimo (si no tiene, se usa 5 como antes).
+    // Con ?minStock=N se mantiene el comportamiento anterior: todos contra ese umbral.
     @GetMapping("/alerts")
     public ResponseEntity<List<ProductDTO>> getLowStock(@AuthenticationPrincipal User user,
-                                                        @RequestParam(defaultValue = "5") Integer minStock,
+                                                        @RequestParam(required = false) Integer minStock,
                                                         @RequestParam(required = false) Long localId) {
         Business business = accessGuard.requireInventory(user);
         List<Product> list;
         if (localId != null) {
-            list = productRepository.findLowStockByBusinessAndBranchId(business, localId, minStock);
+            list = productRepository.findByBusinessAndBranchIdAndActiveTrue(business, localId);
         } else {
-            list = productRepository.findLowStockByBusiness(business, minStock);
+            list = productRepository.findByBusinessAndActiveTrue(business);
         }
-        List<ProductDTO> products = list.stream().map(this::toDTO).toList();
+        List<ProductDTO> products = list.stream()
+                .filter(p -> {
+                    int stock = p.getStock() == null ? 0 : p.getStock();
+                    int threshold = minStock != null ? minStock
+                            : (p.getMinStock() != null ? p.getMinStock() : DEFAULT_MIN_STOCK);
+                    return stock <= threshold;
+                })
+                .map(this::toDTO).toList();
         return ResponseEntity.ok(products);
     }
 
@@ -73,6 +84,14 @@ public class InventoryController {
         dto.setDescription(p.getDescription());
         dto.setPrice(p.getPrice());
         dto.setStock(p.getStock());
+        dto.setMinStock(p.getMinStock());
+        dto.setMaxStock(p.getMaxStock());
+        dto.setLowStock(p.getMinStock() != null && (p.getStock() == null ? 0 : p.getStock()) <= p.getMinStock());
+        if (p.getMaxStock() != null) {
+            dto.setReorderQuantity(Math.max(0, p.getMaxStock() - (p.getStock() == null ? 0 : p.getStock())));
+        }
+        dto.setSku(p.getSku());
+        dto.setBarcode(p.getBarcode());
         dto.setCategory(p.getCategory());
         dto.setBrand(p.getBrand());
         dto.setPhotoUrl(p.getPhotoUrl());
