@@ -43,12 +43,6 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
     List<Product> findByBrandIgnoreCaseAndActiveTrue(String brand);
     List<Product> findByPriceBetweenAndActiveTrue(Double minPrice, Double maxPrice);
 
-    @Query("SELECT p FROM Product p WHERE p.business = :business AND p.stock <= :minStock AND p.active = true")
-    List<Product> findLowStockByBusiness(@Param("business") Business business, @Param("minStock") Integer minStock);
-
-    @Query("SELECT p FROM Product p WHERE p.business = :business AND (:branchId IS NULL OR p.branch.id = :branchId) AND p.stock <= :minStock AND p.active = true")
-    List<Product> findLowStockByBusinessAndBranchId(@Param("business") Business business, @Param("branchId") Long branchId, @Param("minStock") Integer minStock);
-
     // Decremento atomico y condicional del stock: solo descuenta si hay suficiente.
     // Evita la condicion de carrera (overselling) en checkouts concurrentes (ID-005).
     @Modifying
