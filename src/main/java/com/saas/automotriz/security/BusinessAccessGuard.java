@@ -42,6 +42,8 @@ public class BusinessAccessGuard {
             {BusinessRole.ADMIN_EMPRESA, BusinessRole.CAJERO};
     private static final BusinessRole[] APPOINTMENT_ROLES =
             {BusinessRole.ADMIN_EMPRESA, BusinessRole.TECNICO, BusinessRole.VENDEDOR};
+    private static final BusinessRole[] WORK_ORDER_ROLES =
+            {BusinessRole.ADMIN_EMPRESA, BusinessRole.TECNICO, BusinessRole.VENDEDOR};
     private static final BusinessRole[] CRM_ROLES =
             {BusinessRole.ADMIN_EMPRESA, BusinessRole.VENDEDOR};
     private static final BusinessRole[] REPORTS_ROLES =
@@ -56,6 +58,7 @@ public class BusinessAccessGuard {
     public Business requireSales(User user)          { return requireActiveBusiness(user, SALES_ROLES); }
     public Business requirePayments(User user)       { return requireActiveBusiness(user, PAYMENT_ROLES); }
     public Business requireAppointments(User user)   { return requireActiveBusiness(user, APPOINTMENT_ROLES); }
+    public Business requireWorkOrders(User user)     { return requireActiveBusiness(user, WORK_ORDER_ROLES); }
     public Business requireCrm(User user)            { return requireActiveBusiness(user, CRM_ROLES); }
     public Business requireReports(User user)        { return requireActiveBusiness(user, REPORTS_ROLES); }
     public Business requireBusinessAdmin(User user)  { return requireActiveBusiness(user, BUSINESS_ADMIN_ROLES); }
