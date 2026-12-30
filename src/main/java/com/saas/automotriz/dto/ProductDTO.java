@@ -25,6 +25,8 @@ public class ProductDTO {
     private String barcode;
     private Boolean igv;
     private Boolean deliveryAvailable;
+    // E3-08: true si el producto controla lotes y vencimientos
+    private Boolean trackLots;
     private Long localId;
     private java.util.List<CompatibilityDTO> compatibilities = new java.util.ArrayList<>();
 

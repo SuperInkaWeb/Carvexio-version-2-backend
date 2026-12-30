@@ -6,6 +6,8 @@ import com.saas.automotriz.model.*;
 import com.saas.automotriz.repository.*;
 import com.saas.automotriz.request.CheckoutRequest;
 import com.saas.automotriz.security.BusinessAccessGuard;
+import com.saas.automotriz.service.InventoryMovementService;
+import com.saas.automotriz.service.LotService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -29,6 +31,11 @@ public class OrderController {
     private final ProductRepository productRepository;
     private final UserRepository userRepository;
     private final BusinessAccessGuard accessGuard;
+    private final InventoryMovementService inventoryMovementService;
+    private final LotService lotService;
+
+    // E3-04: lo que se vendio de cada producto, para dejarlo en el Kardex cuando el pedido ya tiene numero.
+    private record SaleLine(Product product, int quantity, int stockAfter) {}
 
     // 1. Checkout: Convertir el carrito actual en uno o varios pedidos (agrupados por negocio)
     @PostMapping("/checkout")
@@ -98,6 +105,7 @@ public class OrderController {
 
             double total = 0;
             List<OrderItem> orderItems = new ArrayList<>();
+            List<SaleLine> saleLines = new ArrayList<>();
 
             for (CartItem ci : cartItemsForThisOrder) {
                 OrderItem oi = new OrderItem();
@@ -111,13 +119,16 @@ public class OrderController {
                 
                 // Decremento atomico de stock: evita condicion de carrera / overselling (ID-005)
                 Product p = ci.getProduct();
-                int stockUpdated = productRepository.decrementStock(p.getId(), ci.getQuantity());
-                if (stockUpdated == 0) {
+                // E3-08: si el producto controla lotes, solo se vende lo que no vencio
+                lotService.requireSellable(p, productRepository.currentStock(p.getId()), ci.getQuantity());
+                Integer stockAfter = productRepository.decrementStock(p.getId(), ci.getQuantity());
+                if (stockAfter == null) {
                     throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                             "Stock insuficiente para: " + p.getName()
                                     + ". Disponible: " + p.getStock()
                                     + ", solicitado: " + ci.getQuantity() + ".");
                 }
+                saleLines.add(new SaleLine(p, ci.getQuantity(), stockAfter));
             }
 
             order.setTotalAmount(total);
@@ -129,14 +140,25 @@ public class OrderController {
             order.setDiscountAmount(discountAmount);
             order.setPaidAmount(total - discountAmount);
             order.setItems(orderItems);
-            savedOrders.add(orderRepository.save(order));
+            Order savedOrder = orderRepository.save(order);
+            for (SaleLine line : saleLines) {
+                // Sin usuario: el comprador no debe aparecer en el historial interno de la empresa.
+                inventoryMovementService.recordApplied(line.product(), line.stockAfter() + line.quantity(),
+                        line.stockAfter(), InventoryMovementType.SALIDA, "Venta en linea",
+                        "Pedido #" + savedOrder.getId(), null);
+            }
+            savedOrders.add(savedOrder);
         }
 
         // Vaciamos solo los items procesados del carrito
-        cartItemRepository.deleteAll(itemsToProcess);
+        // Se calcula antes de quitarlos si el carrito va a quedar vacio.
+        boolean cartEmptied = cart.getItems().size() <= itemsToProcess.size();
+        // Se quitan de la lista del carrito (orphanRemoval borra sus filas). Borrarlos aparte y luego guardar el
+        // carrito lanzaba ObjectDeletedException, porque el carrito seguia apuntando a items ya eliminados.
+        cart.getItems().removeAll(new ArrayList<>(itemsToProcess));
 
         // Si el carrito queda vacÃ­o, reseteamos el descuento
-        if (cart.getItems().size() <= itemsToProcess.size()) {
+        if (cartEmptied) {
             cart.setDiscount(0.0);
         }
         cartRepository.save(cart);
