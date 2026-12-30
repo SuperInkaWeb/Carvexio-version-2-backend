@@ -117,14 +117,14 @@ public class OrderController {
                 
                 // Decremento atomico de stock: evita condicion de carrera / overselling (ID-005)
                 Product p = ci.getProduct();
-                int stockUpdated = productRepository.decrementStock(p.getId(), ci.getQuantity());
-                if (stockUpdated == 0) {
+                Integer stockAfter = productRepository.decrementStock(p.getId(), ci.getQuantity());
+                if (stockAfter == null) {
                     throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                             "Stock insuficiente para: " + p.getName()
                                     + ". Disponible: " + p.getStock()
                                     + ", solicitado: " + ci.getQuantity() + ".");
                 }
-                saleLines.add(new SaleLine(p, ci.getQuantity(), productRepository.currentStock(p.getId())));
+                saleLines.add(new SaleLine(p, ci.getQuantity(), stockAfter));
             }
 
             order.setTotalAmount(total);

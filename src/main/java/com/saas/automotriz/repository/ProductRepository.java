@@ -5,7 +5,6 @@ import com.saas.automotriz.model.Product;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
-import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -58,7 +57,9 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
 
     // Decremento atomico y condicional del stock: solo descuenta si hay suficiente.
     // Evita la condicion de carrera (overselling) en checkouts concurrentes (ID-005).
-    @Modifying
-    @Query("UPDATE Product p SET p.stock = p.stock - :quantity WHERE p.id = :id AND p.stock >= :quantity")
-    int decrementStock(@Param("id") Long id, @Param("quantity") int quantity);
+    // Devuelve el stock que quedo (RETURNING), o null si no alcanzaba y no se desconto nada;
+    // asi no hace falta una lectura aparte para el Kardex.
+    @Query(value = "UPDATE products SET stock = stock - :quantity WHERE id = :id AND stock >= :quantity RETURNING stock",
+            nativeQuery = true)
+    Integer decrementStock(@Param("id") Long id, @Param("quantity") int quantity);
 }
