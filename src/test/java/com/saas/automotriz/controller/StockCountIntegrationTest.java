@@ -13,6 +13,9 @@ import com.saas.automotriz.repository.ProductRepository;
 import com.saas.automotriz.repository.UserRepository;
 import com.saas.automotriz.service.Auth0ManagementService;
 import com.saas.automotriz.service.EmailService;
+import jakarta.persistence.EntityManagerFactory;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -81,6 +84,7 @@ class StockCountIntegrationTest {
     @Autowired BusinessMemberRepository members;
     @Autowired ProductRepository products;
     @Autowired AuditLogRepository auditLogs;
+    @Autowired EntityManagerFactory emf;
 
     private RequestPostProcessor ownerA;
     private RequestPostProcessor ownerB;
@@ -352,5 +356,73 @@ class StockCountIntegrationTest {
         aplicar(vendedor, c).andExpect(status().isForbidden());
         aplicar(almacenero, c).andExpect(status().isOk());
         assertThat(stockDe(p)).isEqualTo(9);
+    }
+
+    // ---------- la lista de conteos (rendimiento) ----------
+
+    private void cancelar(RequestPostProcessor dueno, long conteoId) throws Exception {
+        mvc.perform(post("/api/inventory/counts/" + conteoId + "/cancel").with(dueno)).andExpect(status().isOk());
+    }
+
+    @Test
+    void laListaTraeLosContadoresDeCadaConteo() throws Exception {
+        long p1 = crearProducto(ownerA, "Aceite", 10);
+        long p2 = crearProducto(ownerA, "Filtro", 20);
+
+        long c1 = abrirConteo(ownerA, "primero");
+        contar(ownerA, c1, p1, 5).andExpect(status().isOk());   // con diferencia
+        contar(ownerA, c1, p2, 20).andExpect(status().isOk());  // sin diferencia
+        cancelar(ownerA, c1);
+
+        long c2 = abrirConteo(ownerA, "segundo");
+        contar(ownerA, c2, p1, 10).andExpect(status().isOk());  // sin diferencia
+        cancelar(ownerA, c2);
+
+        long c3 = abrirConteo(ownerA, "tercero");               // abierto y vacio
+
+        mvc.perform(get("/api/inventory/counts").with(ownerA)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(3))
+                .andExpect(jsonPath("$[0].id").value(c3))
+                .andExpect(jsonPath("$[0].lineCount").value(0))
+                .andExpect(jsonPath("$[0].differenceCount").value(0))
+                .andExpect(jsonPath("$[1].id").value(c2))
+                .andExpect(jsonPath("$[1].lineCount").value(1))
+                .andExpect(jsonPath("$[1].differenceCount").value(0))
+                .andExpect(jsonPath("$[2].id").value(c1))
+                .andExpect(jsonPath("$[2].lineCount").value(2))
+                .andExpect(jsonPath("$[2].differenceCount").value(1))
+                .andExpect(jsonPath("$[0].lines").doesNotExist());
+    }
+
+    @Test
+    void laListaNoHaceMasConsultasAunqueHayaMasConteos() throws Exception {
+        long p1 = crearProducto(ownerA, "Aceite", 10);
+        long p2 = crearProducto(ownerA, "Filtro", 20);
+        Statistics stats = emf.unwrap(SessionFactory.class).getStatistics();
+        stats.setStatisticsEnabled(true);
+
+        long c = abrirConteo(ownerA, null);
+        contar(ownerA, c, p1, 1).andExpect(status().isOk());
+        contar(ownerA, c, p2, 2).andExpect(status().isOk());
+        mvc.perform(get("/api/inventory/counts").with(ownerA)).andExpect(status().isOk()); // calentamiento
+
+        stats.clear();
+        mvc.perform(get("/api/inventory/counts").with(ownerA)).andExpect(status().isOk());
+        long conUno = stats.getPrepareStatementCount();
+
+        for (int i = 0; i < 5; i++) { // seis conteos en total, todos con lineas
+            cancelar(ownerA, c);
+            c = abrirConteo(ownerA, null);
+            contar(ownerA, c, p1, 1).andExpect(status().isOk());
+            contar(ownerA, c, p2, 2).andExpect(status().isOk());
+        }
+        mvc.perform(get("/api/inventory/counts").with(ownerA)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(6));
+
+        stats.clear();
+        mvc.perform(get("/api/inventory/counts").with(ownerA)).andExpect(status().isOk());
+        long conSeis = stats.getPrepareStatementCount();
+
+        assertThat(conSeis).as("consultas con 6 conteos vs con 1").isEqualTo(conUno);
     }
 }

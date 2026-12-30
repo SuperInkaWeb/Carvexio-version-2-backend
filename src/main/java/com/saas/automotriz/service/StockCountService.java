@@ -22,6 +22,8 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.HashMap;
 
 /**
  * Inventario fisico (E3-05). Flujo en dos pasos para que nadie cambie el stock por error:
@@ -64,8 +66,21 @@ public class StockCountService {
 
     @Transactional(readOnly = true)
     public List<StockCountDTO> list(Business business) {
-        return countRepository.findByBusinessOrderByCreatedAtDescIdDesc(business).stream()
-                .map(c -> toDTO(c, false)).toList();
+        List<StockCount> counts = countRepository.findByBusinessOrderByCreatedAtDescIdDesc(business);
+        // Una sola consulta agrupada para los contadores de todos los conteos (sin cargar sus lineas).
+        Map<Long, int[]> counters = new HashMap<>();
+        if (!counts.isEmpty()) {
+            for (Object[] row : lineRepository.countersByStockCountIds(counts.stream().map(StockCount::getId).toList())) {
+                counters.put((Long) row[0], new int[]{((Number) row[1]).intValue(), ((Number) row[2]).intValue()});
+            }
+        }
+        return counts.stream().map(c -> {
+            int[] n = counters.getOrDefault(c.getId(), new int[]{0, 0});
+            StockCountDTO dto = header(c);
+            dto.setLineCount(n[0]);
+            dto.setDifferenceCount(n[1]);
+            return dto;
+        }).toList();
     }
 
     @Transactional(readOnly = true)
@@ -183,9 +198,19 @@ public class StockCountService {
         return count;
     }
 
+    /** El conteo con sus lineas (detalle): aqui las lineas se cargan de todas formas, una sola vez. */
     private StockCountDTO toDTO(StockCount count, boolean withLines) {
         List<StockCountLine> lines = lineRepository.findByStockCountOrderByProductIdAsc(count);
         List<StockCountLineDTO> lineDtos = lines.stream().map(StockCountService::toDTO).toList();
+        StockCountDTO dto = header(count);
+        dto.setLineCount(lines.size());
+        dto.setDifferenceCount((int) lineDtos.stream().filter(l -> l.getDifference() != 0).count());
+        if (withLines) dto.setLines(lineDtos);
+        return dto;
+    }
+
+    /** Los datos del conteo sin contadores ni lineas. */
+    private static StockCountDTO header(StockCount count) {
         StockCountDTO dto = new StockCountDTO();
         dto.setId(count.getId());
         dto.setStatus(count.getStatus().name());
@@ -194,9 +219,6 @@ public class StockCountService {
         dto.setCreatedAt(count.getCreatedAt());
         dto.setAppliedByEmail(count.getAppliedByEmail());
         dto.setAppliedAt(count.getAppliedAt());
-        dto.setLineCount(lines.size());
-        dto.setDifferenceCount((int) lineDtos.stream().filter(l -> l.getDifference() != 0).count());
-        if (withLines) dto.setLines(lineDtos);
         return dto;
     }
 
