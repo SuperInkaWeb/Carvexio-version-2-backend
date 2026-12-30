@@ -1,10 +1,15 @@
 package com.saas.automotriz.controller;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.saas.automotriz.model.Business;
+import com.saas.automotriz.model.Cart;
+import com.saas.automotriz.model.CartItem;
 import com.saas.automotriz.model.Role;
 import com.saas.automotriz.model.User;
 import com.saas.automotriz.repository.AuditLogRepository;
 import com.saas.automotriz.repository.BusinessRepository;
+import com.saas.automotriz.repository.CartRepository;
 import com.saas.automotriz.repository.ProductRepository;
 import com.saas.automotriz.repository.UserRepository;
 import com.saas.automotriz.service.Auth0ManagementService;
@@ -31,6 +36,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -75,6 +81,7 @@ class InventoryKardexIntegrationTest {
     @Autowired BusinessRepository businesses;
     @Autowired ProductRepository products;
     @Autowired AuditLogRepository auditLogs;
+    @Autowired CartRepository carts;
 
     private RequestPostProcessor ownerA;
     private RequestPostProcessor ownerB;
@@ -294,5 +301,91 @@ class InventoryKardexIntegrationTest {
         kardex(ownerB, id).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
         mvc.perform(get("/api/inventory/movements").with(ownerB)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(0));
+    }
+
+    // ---------- venta en linea (checkout) ----------
+
+    private RequestPostProcessor clienteConCarrito(String email, long[] productIds, int[] cantidades) {
+        User cliente = new User();
+        cliente.setEmail(email);
+        cliente.setName("Cliente");
+        cliente.setRole(Role.CLIENTE);
+        cliente = users.save(cliente);
+        Cart carrito = new Cart();
+        carrito.setClient(cliente);
+        carrito.setItems(new ArrayList<>());
+        for (int i = 0; i < productIds.length; i++) {
+            CartItem item = new CartItem();
+            item.setCart(carrito);
+            item.setProduct(products.findById(productIds[i]).orElseThrow());
+            item.setQuantity(cantidades[i]);
+            carrito.getItems().add(item);
+        }
+        carts.save(carrito);
+        return authentication(new UsernamePasswordAuthenticationToken(
+                cliente, null, List.of(new SimpleGrantedAuthority("CLIENTE"))));
+    }
+
+    private ResultActions comprar(RequestPostProcessor cliente) throws Exception {
+        return mvc.perform(post("/api/orders/checkout").with(cliente).contentType(MediaType.APPLICATION_JSON).content("{}"));
+    }
+
+    /** Stock leido de la BD (la compra lo descuenta con una consulta directa, no por la entidad). */
+    private int stockActual(long productId) {
+        return products.currentStock(productId);
+    }
+
+    @Test
+    void laCompraEnLineaDescuentaElStockYElKardexAnotaElAntesYElDespues() throws Exception {
+        long id = crearProducto(ownerA, "Aceite", 10);
+        RequestPostProcessor cliente = clienteConCarrito("kx-cli1@test.local", new long[]{id}, new int[]{4});
+
+        comprar(cliente).andExpect(status().isOk());
+
+        assertThat(stockActual(id)).isEqualTo(6);
+        JsonNode movs = new ObjectMapper().readTree(kardex(ownerA, id).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        assertThat(movs).hasSize(2); // el stock inicial y la venta
+        JsonNode venta = movs.get(0);
+        assertThat(venta.get("type").asText()).isEqualTo("SALIDA");
+        assertThat(venta.get("delta").asInt()).isEqualTo(-4);
+        assertThat(venta.get("stockBefore").asInt()).isEqualTo(10);
+        assertThat(venta.get("stockAfter").asInt()).isEqualTo(6);
+    }
+
+    @Test
+    void laCompraConVariosProductosAnotaElStockDeCadaUno() throws Exception {
+        long a = crearProducto(ownerA, "Filtro", 8);
+        long b = crearProducto(ownerA, "Bujia", 20);
+        RequestPostProcessor cliente = clienteConCarrito("kx-cli2@test.local", new long[]{a, b}, new int[]{3, 5});
+
+        comprar(cliente).andExpect(status().isOk());
+
+        assertThat(stockActual(a)).isEqualTo(5);
+        assertThat(stockActual(b)).isEqualTo(15);
+        kardex(ownerA, a).andExpect(jsonPath("$[0].stockBefore").value(8)).andExpect(jsonPath("$[0].stockAfter").value(5));
+        kardex(ownerA, b).andExpect(jsonPath("$[0].stockBefore").value(20)).andExpect(jsonPath("$[0].stockAfter").value(15));
+    }
+
+    @Test
+    void laCompraSinStockSuficienteSeRechazaYNoCambiaNada() throws Exception {
+        long id = crearProducto(ownerA, "Pastilla", 3);
+        RequestPostProcessor cliente = clienteConCarrito("kx-cli3@test.local", new long[]{id}, new int[]{4});
+
+        comprar(cliente).andExpect(status().isBadRequest());
+
+        assertThat(stockActual(id)).isEqualTo(3);
+        kardex(ownerA, id).andExpect(jsonPath("$.length()").value(1)); // solo el stock inicial
+    }
+
+    @Test
+    void laCompraDeTodoElStockLoDejaEnCero() throws Exception {
+        long id = crearProducto(ownerA, "Ultimo", 2);
+        RequestPostProcessor cliente = clienteConCarrito("kx-cli4@test.local", new long[]{id}, new int[]{2});
+
+        comprar(cliente).andExpect(status().isOk());
+
+        assertThat(stockActual(id)).isZero();
+        kardex(ownerA, id).andExpect(jsonPath("$[0].stockAfter").value(0));
     }
 }

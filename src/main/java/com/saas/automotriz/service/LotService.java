@@ -212,16 +212,17 @@ public class LotService {
 
     // ------------------------------------------------------------------ consultas
 
-    /** Lotes con unidades de un producto, en el orden en que saldrian. */
-    @Transactional
+    /**
+     * Lotes con unidades de un producto, en el orden en que saldrian. Es solo lectura: no acomoda los lotes
+     * (eso ocurre al escribir: movimientos, ventas y al editar el producto).
+     */
+    @Transactional(readOnly = true)
     public List<ProductLotDTO> lotsOf(Business business, Long productId) {
-        Product product = productRepository.findByIdForUpdate(productId)
+        Product product = productRepository.findById(productId)
                 .filter(p -> Boolean.TRUE.equals(p.getActive()))
                 .filter(p -> p.getBusiness().getId().equals(business.getId()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Producto no encontrado"));
         if (!tracks(product)) return List.of();
-        // el stock se lee de la BD (no del cache de la sesion): las ventas lo descuentan con una consulta directa
-        reconcile(product, productRepository.currentStock(productId));
         LocalDate today = LocalDate.now();
         List<ProductLot> lots = new ArrayList<>(lotRepository.findByProductAndRemainingQuantityGreaterThan(product, 0));
         lots.sort(OUT_ORDER);

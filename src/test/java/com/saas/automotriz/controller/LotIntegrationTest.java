@@ -20,6 +20,11 @@ import com.saas.automotriz.repository.ProductRepository;
 import com.saas.automotriz.repository.UserRepository;
 import com.saas.automotriz.service.Auth0ManagementService;
 import com.saas.automotriz.service.EmailService;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityManagerFactory;
+import jakarta.persistence.PersistenceContext;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -29,6 +34,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
@@ -91,6 +97,9 @@ class LotIntegrationTest {
     @Autowired ProductRepository products;
     @Autowired ProductLotRepository lotRepo;
     @Autowired CartRepository carts;
+    @Autowired JdbcTemplate jdbc;
+    @Autowired EntityManagerFactory emf;
+    @PersistenceContext EntityManager em;
 
     private final ObjectMapper json = new ObjectMapper();
 
@@ -717,5 +726,53 @@ class LotIntegrationTest {
 
         assertThat(stock(id)).isEqualTo(5);
         assertThat(restante(ownerA, id, "VIEJO")).isEqualTo(5);
+    }
+
+    // ---------------------------------------------------------------- consultar no modifica
+
+    @Test
+    void consultarLosLotesNoCreaNiCambiaNadaAunqueNoCuadrenConElStock_yUnaEscrituraSiLosAcomoda() throws Exception {
+        long id = crearProducto(ownerA, "Aceite", 10, true); // queda un lote SIN-LOTE de 10
+        em.flush();
+        jdbc.update("UPDATE products SET stock = 15 WHERE id = ?", id); // el stock cambio por fuera de los lotes
+        em.clear();
+        Statistics stats = emf.unwrap(SessionFactory.class).getStatistics();
+        stats.setStatisticsEnabled(true);
+        stats.clear();
+
+        JsonNode lista = lotes(ownerA, id);
+        em.flush();
+
+        // el GET solo muestra lo que hay: no crea lotes, no los actualiza
+        assertThat(lista).hasSize(1);
+        assertThat(lista.get(0).get("remainingQuantity").asInt()).isEqualTo(10);
+        var estadisticas = stats.getEntityStatistics(ProductLot.class.getName());
+        assertThat(estadisticas.getInsertCount()).isZero();
+        assertThat(estadisticas.getUpdateCount()).isZero();
+        assertThat(sumaDeLotes(id)).isEqualTo(10);
+
+        // una escritura (entrada) si acomoda los lotes al stock real
+        entrada(ownerA, id, 5, "NUEVO", enDias(60)).andExpect(status().is2xxSuccessful());
+        assertThat(stock(id)).isEqualTo(20);
+        assertThat(sumaDeLotes(id)).isEqualTo(20);
+        assertThat(restante(ownerA, id, "SIN-LOTE")).isEqualTo(15);
+    }
+
+    @Test
+    void editarUnProductoQueControlaLotesLosAcomodaAlStockReal() throws Exception {
+        long id = crearProducto(ownerA, "Filtro", 8, true);
+        em.flush();
+        jdbc.update("DELETE FROM inventory_movement_lots");
+        jdbc.update("DELETE FROM product_lots WHERE product_id = ?", id); // se pierden los lotes: stock 8, lotes 0
+        em.clear();
+        assertThat(lotes(ownerA, id)).isEmpty();
+
+        mvc.perform(put("/api/products/" + id).with(ownerA).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"Filtro de aceite\"}")).andExpect(status().isOk());
+
+        JsonNode lista = lotes(ownerA, id);
+        assertThat(lista).hasSize(1);
+        assertThat(lista.get(0).get("lotCode").asText()).isEqualTo("SIN-LOTE");
+        assertThat(lista.get(0).get("remainingQuantity").asInt()).isEqualTo(8);
     }
 }

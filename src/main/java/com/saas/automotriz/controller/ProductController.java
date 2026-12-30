@@ -15,6 +15,7 @@ import com.saas.automotriz.repository.ProductRepository;
 import com.saas.automotriz.security.BusinessAccessGuard;
 import com.saas.automotriz.service.CloudinaryService;
 import com.saas.automotriz.service.InventoryMovementService;
+import com.saas.automotriz.service.LotService;
 import com.saas.automotriz.service.PlanLimitService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -42,6 +43,7 @@ public class ProductController {
     private final PlanLimitService planLimitService;
     private final BusinessAccessGuard accessGuard;
     private final InventoryMovementService inventoryMovementService;
+    private final LotService lotService;
 
     // negocio ve sus productos
     @GetMapping("/my")
@@ -133,8 +135,12 @@ public class ProductController {
         int stockBefore = product.getStock() == null ? 0 : product.getStock();
         applyRequest(product, request);
         Product saved = productRepository.save(product);
-        inventoryMovementService.recordApplied(saved, stockBefore, saved.getStock() == null ? 0 : saved.getStock(),
+        int stockAfter = saved.getStock() == null ? 0 : saved.getStock();
+        inventoryMovementService.recordApplied(saved, stockBefore, stockAfter,
                 InventoryMovementType.AJUSTE, "Edicion del producto", null, user);
+        // E3-08: si el producto controla lotes (por ejemplo, se acaba de activar), los lotes se acomodan al
+        // stock real aqui, al escribir; consultar los lotes no modifica nada.
+        if (LotService.tracks(saved)) lotService.reconcile(saved, stockAfter);
         return ResponseEntity.ok(toDTO(saved));
     }
 
