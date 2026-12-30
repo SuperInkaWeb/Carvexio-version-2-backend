@@ -2,12 +2,14 @@ package com.saas.automotriz.repository;
 
 import com.saas.automotriz.model.Business;
 import com.saas.automotriz.model.Product;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.List;
+import java.util.Optional;
 
 public interface ProductRepository extends JpaRepository<Product, Long> {
     List<Product> findByBusinessAndActiveTrue(Business business);
@@ -40,12 +42,24 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
     List<Long> findIdsByVehicleInBusiness(@Param("business") Business business, @Param("make") String make,
                                           @Param("model") String model, @Param("year") Integer year);
 
+    // E3-04: bloquea la fila del producto mientras dura la transaccion, para que dos movimientos
+    // simultaneos no se pisen y el Kardex siempre cuadre. Solo usar dentro de @Transactional.
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM Product p WHERE p.id = :id")
+    Optional<Product> findByIdForUpdate(@Param("id") Long id);
+
+    // E3-04: stock actual leido de la BD (no del cache de la sesion).
+    @Query("SELECT COALESCE(p.stock, 0) FROM Product p WHERE p.id = :id")
+    int currentStock(@Param("id") Long id);
+
     List<Product> findByBrandIgnoreCaseAndActiveTrue(String brand);
     List<Product> findByPriceBetweenAndActiveTrue(Double minPrice, Double maxPrice);
 
     // Decremento atomico y condicional del stock: solo descuenta si hay suficiente.
     // Evita la condicion de carrera (overselling) en checkouts concurrentes (ID-005).
-    @Modifying
-    @Query("UPDATE Product p SET p.stock = p.stock - :quantity WHERE p.id = :id AND p.stock >= :quantity")
-    int decrementStock(@Param("id") Long id, @Param("quantity") int quantity);
+    // Devuelve el stock que quedo (RETURNING), o null si no alcanzaba y no se desconto nada;
+    // asi no hace falta una lectura aparte para el Kardex.
+    @Query(value = "UPDATE products SET stock = stock - :quantity WHERE id = :id AND stock >= :quantity RETURNING stock",
+            nativeQuery = true)
+    Integer decrementStock(@Param("id") Long id, @Param("quantity") int quantity);
 }

@@ -1,11 +1,17 @@
 package com.saas.automotriz.controller;
 
+import com.saas.automotriz.dto.InventoryMovementDTO;
 import com.saas.automotriz.dto.ProductDTO;
 import com.saas.automotriz.model.Business;
+import com.saas.automotriz.model.InventoryMovementType;
 import com.saas.automotriz.model.Product;
 import com.saas.automotriz.model.User;
 import com.saas.automotriz.repository.ProductRepository;
+import com.saas.automotriz.request.InventoryMovementRequest;
 import com.saas.automotriz.security.BusinessAccessGuard;
+import com.saas.automotriz.model.InventoryMovement;
+import com.saas.automotriz.service.AuditService;
+import com.saas.automotriz.service.InventoryMovementService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -20,6 +26,8 @@ public class InventoryController {
 
     private final ProductRepository productRepository;
     private final BusinessAccessGuard accessGuard;
+    private final InventoryMovementService inventoryMovementService;
+    private final AuditService auditService;
 
     private static final int DEFAULT_MIN_STOCK = 5;
 
@@ -63,18 +71,55 @@ public class InventoryController {
         return ResponseEntity.ok(products);
     }
 
-    // actualizar stock de un producto
+    // actualizar stock de un producto (queda en el Kardex como ajuste)
     @PutMapping("/{productId}/stock")
     public ResponseEntity<ProductDTO> updateStock(@AuthenticationPrincipal User user,
                                                   @PathVariable Long productId,
                                                   @RequestParam Integer quantity) {
         Business business = accessGuard.requireInventory(user);
+        InventoryMovement movement = inventoryMovementService.setStock(business, productId, quantity, "Ajuste manual de stock", user);
+        audit(user, movement);
         Product product = productRepository.findById(productId)
                 .orElseThrow(() -> new RuntimeException("Producto no encontrado"));
-        accessGuard.requireSameBusiness(business, product.getBusiness().getId());
+        return ResponseEntity.ok(toDTO(product));
+    }
 
-        product.setStock(quantity);
-        return ResponseEntity.ok(toDTO(productRepository.save(product)));
+    // E3-04: registra una entrada, una salida o un ajuste de stock
+    @PostMapping("/{productId}/movements")
+    public ResponseEntity<InventoryMovementDTO> registerMovement(@AuthenticationPrincipal User user,
+                                                                 @PathVariable Long productId,
+                                                                 @RequestBody InventoryMovementRequest request) {
+        Business business = accessGuard.requireInventory(user);
+        InventoryMovement movement = inventoryMovementService.register(business, productId, request, user);
+        audit(user, movement);
+        return ResponseEntity.ok(InventoryMovementService.toDTO(movement));
+    }
+
+    // E1-03: deja constancia en la auditoria general de quien movio el stock a mano (null = sin cambios).
+    private void audit(User user, InventoryMovement m) {
+        if (m == null) return;
+        auditService.log(user, "INVENTORY_" + m.getType().name(), "PRODUCT", m.getProduct().getId(),
+                m.getType().name() + " " + (m.getDelta() > 0 ? "+" : "") + m.getDelta()
+                        + " (stock " + m.getStockBefore() + " -> " + m.getStockAfter() + ")"
+                        + (m.getNote() != null ? ": " + m.getNote() : ""));
+    }
+
+    // E3-04: Kardex de un producto (mas reciente primero)
+    @GetMapping("/{productId}/movements")
+    public ResponseEntity<List<InventoryMovementDTO>> getProductKardex(@AuthenticationPrincipal User user,
+                                                                       @PathVariable Long productId,
+                                                                       @RequestParam(required = false) Integer limit) {
+        Business business = accessGuard.requireInventory(user);
+        return ResponseEntity.ok(inventoryMovementService.kardexOfProduct(business, productId, limit));
+    }
+
+    // E3-04: Kardex de todo el negocio, con filtro opcional por tipo
+    @GetMapping("/movements")
+    public ResponseEntity<List<InventoryMovementDTO>> getBusinessKardex(@AuthenticationPrincipal User user,
+                                                                        @RequestParam(required = false) InventoryMovementType type,
+                                                                        @RequestParam(required = false) Integer limit) {
+        Business business = accessGuard.requireInventory(user);
+        return ResponseEntity.ok(inventoryMovementService.kardexOfBusiness(business, type, limit));
     }
 
     private ProductDTO toDTO(Product p) {

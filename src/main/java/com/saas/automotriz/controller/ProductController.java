@@ -4,6 +4,7 @@ import com.saas.automotriz.dto.CompatibilityDTO;
 import com.saas.automotriz.dto.ProductDTO;
 import com.saas.automotriz.request.ProductRequest;
 import com.saas.automotriz.model.Business;
+import com.saas.automotriz.model.InventoryMovementType;
 import com.saas.automotriz.model.Branch;
 import com.saas.automotriz.model.Product;
 import com.saas.automotriz.model.ProductCompatibility;
@@ -13,11 +14,13 @@ import com.saas.automotriz.repository.BusinessRepository;
 import com.saas.automotriz.repository.ProductRepository;
 import com.saas.automotriz.security.BusinessAccessGuard;
 import com.saas.automotriz.service.CloudinaryService;
+import com.saas.automotriz.service.InventoryMovementService;
 import com.saas.automotriz.service.PlanLimitService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
@@ -38,6 +41,7 @@ public class ProductController {
     private final BranchRepository branchRepository;
     private final PlanLimitService planLimitService;
     private final BusinessAccessGuard accessGuard;
+    private final InventoryMovementService inventoryMovementService;
 
     // negocio ve sus productos
     @GetMapping("/my")
@@ -70,6 +74,7 @@ public class ProductController {
 
     // negocio crea producto
     @PostMapping
+    @Transactional
     public ResponseEntity<ProductDTO> createProduct(@AuthenticationPrincipal User user,
                                                     @RequestBody ProductRequest request) {
         Business business = accessGuard.requireInventory(user);
@@ -78,11 +83,14 @@ public class ProductController {
         product.setBusiness(business);
         product.setBranch(resolveOwnedBranch(request.getLocalId(), business));
         applyRequest(product, request);
-        return ResponseEntity.ok(toDTO(productRepository.save(product)));
+        Product saved = productRepository.save(product);
+        recordInitialStock(saved, user);
+        return ResponseEntity.ok(toDTO(saved));
     }
 
     // negocio crea productos en lote
     @PostMapping("/bulk")
+    @Transactional
     public ResponseEntity<List<ProductDTO>> createProductsBulk(@AuthenticationPrincipal User user,
                                                               @RequestBody List<ProductRequest> requests) {
         Business business = accessGuard.requireInventory(user);
@@ -103,15 +111,18 @@ public class ProductController {
             return product;
         }).toList();
         List<Product> saved = productRepository.saveAll(products);
+        saved.forEach(p -> recordInitialStock(p, user));
         return ResponseEntity.ok(saved.stream().map(this::toDTO).toList());
     }
 
     // negocio edita producto
     @PutMapping("/{id}")
+    @Transactional
     public ResponseEntity<ProductDTO> updateProduct(@AuthenticationPrincipal User user,
                                                     @PathVariable Long id,
                                                     @RequestBody ProductRequest request) {
-        Product product = productRepository.findById(id)
+        // E3-04: se bloquea el producto para que el Kardex registre el stock real de antes y de despues
+        Product product = productRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new RuntimeException("Producto no encontrado"));
 
         accessGuard.requireSameBusiness(accessGuard.requireInventory(user), product.getBusiness().getId());
@@ -119,8 +130,12 @@ public class ProductController {
         if (request.getLocalId() != null) {
             product.setBranch(resolveOwnedBranch(request.getLocalId(), product.getBusiness()));
         }
+        int stockBefore = product.getStock() == null ? 0 : product.getStock();
         applyRequest(product, request);
-        return ResponseEntity.ok(toDTO(productRepository.save(product)));
+        Product saved = productRepository.save(product);
+        inventoryMovementService.recordApplied(saved, stockBefore, saved.getStock() == null ? 0 : saved.getStock(),
+                InventoryMovementType.AJUSTE, "Edicion del producto", null, user);
+        return ResponseEntity.ok(toDTO(saved));
     }
 
     // negocio elimina producto (soft delete)
@@ -209,6 +224,12 @@ public class ProductController {
         return branchRepository.findById(localId)
                 .filter(b -> b.getBusiness().getId().equals(business.getId()))
                 .orElse(null);
+    }
+
+    // E3-04: un producto nuevo con stock empieza su Kardex con una entrada de "stock inicial".
+    private void recordInitialStock(Product product, User user) {
+        int stock = product.getStock() == null ? 0 : product.getStock();
+        inventoryMovementService.recordApplied(product, 0, stock, InventoryMovementType.ENTRADA, "Stock inicial", null, user);
     }
 
     private void applyRequest(Product product, ProductRequest r) {
