@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -28,4 +29,12 @@ public interface WarehouseStockRepository extends JpaRepository<WarehouseStock, 
 
     @Query("SELECT COUNT(s) FROM WarehouseStock s WHERE s.warehouse = :warehouse AND s.quantity > 0")
     long countProductsInWarehouse(@Param("warehouse") Warehouse warehouse);
+
+    /**
+     * Para la lista de almacenes: por cada uno, unidades y productos con unidades, en UNA sola consulta
+     * (evita preguntar almacen por almacen). Filas: (id del almacen, unidades, productos con unidades).
+     */
+    @Query("SELECT s.warehouse.id, COALESCE(SUM(s.quantity), 0), SUM(CASE WHEN s.quantity > 0 THEN 1 ELSE 0 END) "
+            + "FROM WarehouseStock s WHERE s.warehouse.id IN :ids GROUP BY s.warehouse.id")
+    List<Object[]> totalsByWarehouseIds(@Param("ids") Collection<Long> ids);
 }

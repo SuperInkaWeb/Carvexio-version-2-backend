@@ -12,9 +12,13 @@ import com.saas.automotriz.repository.AuditLogRepository;
 import com.saas.automotriz.repository.BusinessMemberRepository;
 import com.saas.automotriz.repository.BusinessRepository;
 import com.saas.automotriz.repository.ProductRepository;
+import com.saas.automotriz.repository.WarehouseRepository;
 import com.saas.automotriz.repository.UserRepository;
 import com.saas.automotriz.service.Auth0ManagementService;
 import com.saas.automotriz.service.EmailService;
+import jakarta.persistence.EntityManagerFactory;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -83,6 +87,8 @@ class WarehouseIntegrationTest {
     @Autowired BusinessMemberRepository members;
     @Autowired ProductRepository products;
     @Autowired AuditLogRepository auditLogs;
+    @Autowired WarehouseRepository warehouses;
+    @Autowired EntityManagerFactory emf;
 
     private final ObjectMapper json = new ObjectMapper();
 
@@ -467,5 +473,70 @@ class WarehouseIntegrationTest {
         trasladar(vendedor, p, principal, norte, 1).andExpect(status().isForbidden());
         trasladar(almacenero, p, principal, norte, 1).andExpect(status().isCreated());
         assertCuadra(almacenero, p);
+    }
+
+    // ---------- la lista de almacenes (rendimiento) y el principal ----------
+
+    @Test
+    void laListaTraeLasUnidadesYLosProductosDeCadaAlmacen() throws Exception {
+        long principal = principalDe(ownerA);
+        long norte = crearAlmacen(ownerA, "Norte");
+        crearAlmacen(ownerA, "Sur"); // queda vacio
+        long p1 = crearProducto(ownerA, "Bateria", 10);
+        crearProducto(ownerA, "Filtro", 5);
+        trasladar(ownerA, p1, principal, norte, 10).andExpect(status().isCreated()); // todo p1 pasa al Norte
+
+        mvc.perform(get("/api/inventory/warehouses").with(ownerA)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(3))
+                .andExpect(jsonPath("$[0].name").value("Principal"))
+                .andExpect(jsonPath("$[0].units").value(5))
+                .andExpect(jsonPath("$[0].productCount").value(1)) // p1 quedo en 0: no cuenta
+                .andExpect(jsonPath("$[1].name").value("Norte"))
+                .andExpect(jsonPath("$[1].units").value(10))
+                .andExpect(jsonPath("$[1].productCount").value(1))
+                .andExpect(jsonPath("$[2].name").value("Sur"))
+                .andExpect(jsonPath("$[2].units").value(0))
+                .andExpect(jsonPath("$[2].productCount").value(0));
+    }
+
+    @Test
+    void laListaNoHaceMasConsultasAunqueHayaMasAlmacenes() throws Exception {
+        crearProducto(ownerA, "Bateria", 10);
+        Statistics stats = emf.unwrap(SessionFactory.class).getStatistics();
+        stats.setStatisticsEnabled(true);
+        mvc.perform(get("/api/inventory/warehouses").with(ownerA)).andExpect(status().isOk()); // calentamiento
+
+        stats.clear();
+        mvc.perform(get("/api/inventory/warehouses").with(ownerA)).andExpect(status().isOk());
+        long conUno = stats.getPrepareStatementCount();
+
+        for (int i = 1; i <= 5; i++) crearAlmacen(ownerA, "Sucursal " + i);
+        mvc.perform(get("/api/inventory/warehouses").with(ownerA)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(6));
+
+        stats.clear();
+        mvc.perform(get("/api/inventory/warehouses").with(ownerA)).andExpect(status().isOk());
+        long conSeis = stats.getPrepareStatementCount();
+
+        assertThat(conSeis).as("consultas con 6 almacenes vs con 1").isEqualTo(conUno);
+    }
+
+    @Test
+    void crearElPrincipalCuandoYaExisteNoFallaNiDuplica() throws Exception {
+        principalDe(ownerA); // la primera vez lo crea
+        // otra peticion que llega al mismo tiempo intenta crearlo: no debe dar error ni crear un segundo
+        assertThat(warehouses.insertMainIfAbsent(businessA.getId(), "Principal")).isZero();
+        mvc.perform(get("/api/inventory/warehouses").with(ownerA)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].main").value(true));
+    }
+
+    @Test
+    void sinPrincipalSeCreaUnoSoloAunqueSePidaVariasVeces() throws Exception {
+        for (int i = 0; i < 3; i++) {
+            mvc.perform(get("/api/inventory/warehouses").with(ownerA)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.length()").value(1));
+        }
+        assertThat(warehouses.findByBusinessAndMainTrue(businessA)).isPresent();
     }
 }

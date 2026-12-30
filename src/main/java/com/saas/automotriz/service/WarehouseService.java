@@ -24,6 +24,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
+import java.util.Map;
+import java.util.HashMap;
 
 /**
  * Multi-almacen y transferencias (E3-06). Los almacenes de una empresa reparten el stock de cada
@@ -55,8 +57,21 @@ public class WarehouseService {
     @Transactional
     public List<WarehouseDTO> list(Business business) {
         warehouseStockService.getOrCreateMain(business);
-        return warehouseRepository.findByBusinessOrderByMainDescNameAsc(business).stream()
-                .map(this::toDTO).toList();
+        List<Warehouse> warehouses = warehouseRepository.findByBusinessOrderByMainDescNameAsc(business);
+        // Una sola consulta agrupada con las unidades y productos de todos los almacenes.
+        Map<Long, long[]> totals = new HashMap<>();
+        if (!warehouses.isEmpty()) {
+            for (Object[] row : stockRepository.totalsByWarehouseIds(warehouses.stream().map(Warehouse::getId).toList())) {
+                totals.put((Long) row[0], new long[]{((Number) row[1]).longValue(), ((Number) row[2]).longValue()});
+            }
+        }
+        return warehouses.stream().map(w -> {
+            long[] t = totals.getOrDefault(w.getId(), new long[]{0, 0});
+            WarehouseDTO dto = header(w);
+            dto.setUnits(t[0]);
+            dto.setProductCount(t[1]);
+            return dto;
+        }).toList();
     }
 
     @Transactional
@@ -230,15 +245,22 @@ public class WarehouseService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Producto no encontrado"));
     }
 
+    /** Un almacen con sus totales (para uno solo: crear, editar, desactivar). */
     private WarehouseDTO toDTO(Warehouse w) {
+        WarehouseDTO dto = header(w);
+        dto.setUnits(stockRepository.sumByWarehouse(w));
+        dto.setProductCount(stockRepository.countProductsInWarehouse(w));
+        return dto;
+    }
+
+    /** Los datos del almacen sin sus totales. */
+    private static WarehouseDTO header(Warehouse w) {
         WarehouseDTO dto = new WarehouseDTO();
         dto.setId(w.getId());
         dto.setName(w.getName());
         dto.setAddress(w.getAddress());
         dto.setMain(Boolean.TRUE.equals(w.getMain()));
         dto.setActive(Boolean.TRUE.equals(w.getActive()));
-        dto.setUnits(stockRepository.sumByWarehouse(w));
-        dto.setProductCount(stockRepository.countProductsInWarehouse(w));
         return dto;
     }
 

@@ -29,16 +29,16 @@ public class WarehouseStockService {
     private final WarehouseRepository warehouseRepository;
     private final WarehouseStockRepository stockRepository;
 
-    /** Almacen principal de la empresa; lo crea si todavia no existe (empresas nuevas). */
+    /**
+     * Almacen principal de la empresa; lo crea si todavia no existe (empresas nuevas).
+     * Si dos peticiones lo crean a la vez, una gana y la otra solo lo vuelve a leer (sin error).
+     */
     @Transactional
     public Warehouse getOrCreateMain(Business business) {
         return warehouseRepository.findByBusinessAndMainTrue(business).orElseGet(() -> {
-            Warehouse main = new Warehouse();
-            main.setBusiness(business);
-            main.setName(MAIN_NAME);
-            main.setMain(true);
-            main.setActive(true);
-            return warehouseRepository.save(main);
+            warehouseRepository.insertMainIfAbsent(business.getId(), MAIN_NAME);
+            return warehouseRepository.findByBusinessAndMainTrue(business).orElseThrow(() -> new IllegalStateException(
+                    "No se pudo crear el almacen principal de la empresa " + business.getId()));
         });
     }
 
