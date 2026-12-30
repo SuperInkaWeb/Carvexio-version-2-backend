@@ -1,6 +1,8 @@
 package com.saas.automotriz.model;
 
 import jakarta.persistence.*;
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import java.math.BigDecimal;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.ToString;
@@ -28,6 +30,12 @@ public class Product {
     // E3-03: stock minimo (alerta de reposicion) y maximo (tope de compra); ambos opcionales
     private Integer minStock;
     private Integer maxStock;
+
+    // E3-07: costo unitario (promedio ponderado de las entradas). Es dato interno: nunca sale en el JSON
+    // de productos (el catalogo es publico); solo lo ve el reporte de valorizacion del administrador.
+    @JsonIgnore
+    @Column(precision = 14, scale = 4)
+    private BigDecimal unitCost;
 
     private String category;     // nuevo - filtros, aceites, frenos, baterías, neumáticos
     private String brand;        // nuevo - marca del repuesto
