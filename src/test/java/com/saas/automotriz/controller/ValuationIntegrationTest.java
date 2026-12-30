@@ -14,6 +14,11 @@ import com.saas.automotriz.repository.BusinessRepository;
 import com.saas.automotriz.repository.UserRepository;
 import com.saas.automotriz.service.Auth0ManagementService;
 import com.saas.automotriz.service.EmailService;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityManagerFactory;
+import jakarta.persistence.PersistenceContext;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -81,6 +86,8 @@ class ValuationIntegrationTest {
     @Autowired BusinessRepository businesses;
     @Autowired BusinessMemberRepository members;
     @Autowired AuditLogRepository auditLogs;
+    @Autowired EntityManagerFactory emf;
+    @PersistenceContext EntityManager em;
 
     private final ObjectMapper json = new ObjectMapper();
 
@@ -347,5 +354,35 @@ class ValuationIntegrationTest {
         mvc.perform(get("/api/inventory/valuation").with(ownerB).param("warehouseId", String.valueOf(principalA)))
                 .andExpect(status().isNotFound());
         assertDinero(item(reporte(ownerA, null), p).get("unitCost"), "20");
+    }
+
+    @Test
+    void laEntradaConCostoGuardaElMovimientoUnaSolaVezYConSuCosto() throws Exception {
+        long p = crearProducto(ownerA, "Aceite", 0);
+        Statistics stats = emf.unwrap(SessionFactory.class).getStatistics();
+        stats.setStatisticsEnabled(true);
+        stats.clear();
+
+        entrada(ownerA, p, 10, "12.5").andExpect(status().isOk());
+        em.flush();
+
+        // sin segundo guardado: el movimiento se inserta con su costo y nunca se actualiza
+        var movimiento = stats.getEntityStatistics("com.saas.automotriz.model.InventoryMovement");
+        assertThat(movimiento.getInsertCount()).isEqualTo(1);
+        assertThat(movimiento.getUpdateCount()).isZero();
+        java.math.BigDecimal costo = em.createQuery(
+                "SELECT m.unitCost FROM InventoryMovement m WHERE m.product.id = :id ORDER BY m.id DESC", java.math.BigDecimal.class)
+                .setParameter("id", p).setMaxResults(1).getSingleResult();
+        assertThat(costo).isEqualByComparingTo("12.5");
+    }
+
+    @Test
+    void unMovimientoSinCostoQuedaSinCosto() throws Exception {
+        long p = crearProducto(ownerA, "Filtro", 0);
+        entrada(ownerA, p, 5, null).andExpect(status().isOk());
+        java.math.BigDecimal costo = em.createQuery(
+                "SELECT m.unitCost FROM InventoryMovement m WHERE m.product.id = :id ORDER BY m.id DESC", java.math.BigDecimal.class)
+                .setParameter("id", p).setMaxResults(1).getSingleResult();
+        assertThat(costo).isNull();
     }
 }

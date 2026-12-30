@@ -91,12 +91,8 @@ public class InventoryMovementService {
             product.setUnitCost(averageCost(before, product.getUnitCost(), quantity, entryCost));
         }
         productRepository.save(product);
-        InventoryMovement movement = log(product, request.getType(), before, after, note, null, user);
-        if (entryCost != null) {
-            movement.setUnitCost(entryCost);
-            movement = movementRepository.save(movement);
-        }
-        return movement;
+        // El costo de la entrada se anota al crear el movimiento: un solo guardado.
+        return log(product, request.getType(), before, after, note, null, user, entryCost);
     }
 
     /**
@@ -179,6 +175,11 @@ public class InventoryMovementService {
 
     private InventoryMovement log(Product product, InventoryMovementType type, int before, int after,
                                   String note, String reference, User user) {
+        return log(product, type, before, after, note, reference, user, null);
+    }
+
+    private InventoryMovement log(Product product, InventoryMovementType type, int before, int after,
+                                  String note, String reference, User user, BigDecimal unitCost) {
         InventoryMovement m = new InventoryMovement();
         m.setBusiness(product.getBusiness());
         m.setProduct(product);
@@ -188,6 +189,7 @@ public class InventoryMovementService {
         m.setStockAfter(after);
         m.setNote(note);
         m.setReference(reference);
+        m.setUnitCost(unitCost);
         if (user != null) {
             m.setCreatedById(user.getId());
             m.setCreatedByEmail(user.getEmail());
